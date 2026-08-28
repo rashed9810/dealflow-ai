@@ -53,6 +53,14 @@ export async function getUserByOpenId(openId: string) {
   return result[0];
 }
 
+export async function updateUserProfile(userId: number, name: string) {
+  const db = await getDb();
+  if (!db) return undefined;
+  await db.update(users).set({ name }).where(eq(users.id, userId));
+  const result = await db.select().from(users).where(eq(users.id, userId)).limit(1);
+  return result[0];
+}
+
 export async function getPreferences(userId: number) {
   const db = await getDb();
   if (!db) return undefined;

@@ -5,13 +5,14 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
-import { ArrowLeft, ArrowRight, Bell, BookOpen, CalendarDays, Check, ChevronRight, CircleDollarSign, ExternalLink, Filter, LayoutDashboard, ListFilter, Menu, Search, Settings2, Sparkles, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Bell, BookOpen, CalendarDays, Check, ChevronRight, CircleDollarSign, ExternalLink, Filter, LayoutDashboard, ListFilter, Menu, Search, Settings2, Sparkles, UserRound, X } from "lucide-react";
 import { Link, useLocation } from "wouter";
 import { sampleLeads } from "@shared/dealflow";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
+import Profile from "@/pages/Profile";
 
-type View = "dashboard" | "leads" | "detail" | "preferences" | "billing" | "admin";
+type View = "dashboard" | "leads" | "detail" | "preferences" | "billing" | "profile" | "admin";
 
 export default function Workspace({ view }: { view: View }) {
   const { user, loading } = useAuth();

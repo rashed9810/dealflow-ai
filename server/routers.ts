@@ -2,7 +2,7 @@ import { COOKIE_NAME } from "@shared/const";
 import { getSessionCookieOptions } from "./_core/cookies";
 import { systemRouter } from "./_core/systemRouter";
 import { adminProcedure, protectedProcedure, publicProcedure, router } from "./_core/trpc";
-import { createScrapeRun, getLeadById, getPreferences, getSubscriptionStatus, listPendingLeads, listScrapeRuns, listSources, setLeadState, updateLeadStatus, upsertPreferences } from "./db";
+import { createScrapeRun, getLeadById, getPreferences, getSubscriptionStatus, listPendingLeads, listScrapeRuns, listSources, setLeadState, updateLeadStatus, updateUserProfile, upsertPreferences } from "./db";
 import { subscriptions } from "../drizzle/schema";
 import { desc, eq } from "drizzle-orm";
 import { TRPCError } from "@trpc/server";
@@ -24,6 +24,16 @@ export const appRouter = router({
       const cookieOptions = getSessionCookieOptions(ctx.req);
       ctx.res.clearCookie(COOKIE_NAME, { ...cookieOptions, maxAge: -1 });
       return { success: true } as const;
+    }),
+  }),
+  profile: router({
+    update: protectedProcedure.input(z.object({ name: z.string().trim().min(2).max(120) })).mutation(async ({ ctx, input }) => {
+      if (process.env.NODE_ENV !== "production" && ctx.user.openId === "local-demo") {
+        return { ...ctx.user, name: input.name };
+      }
+      const updated = await updateUserProfile(ctx.user.id, input.name);
+      if (!updated) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Profile could not be saved." });
+      return updated;
     }),
   }),
   leads: router({

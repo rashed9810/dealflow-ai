@@ -19,6 +19,7 @@ function Router() {
     <Route path="/leads" component={() => <Workspace view="leads" />} />
     <Route path="/leads/:id" component={() => <Workspace view="detail" />} />
     <Route path="/settings/preferences" component={() => <Workspace view="preferences" />} />
+    <Route path="/settings/profile" component={() => <Workspace view="profile" />} />
     <Route path="/settings/billing" component={() => <Workspace view="billing" />} />
     <Route path="/admin" component={() => <Workspace view="admin" />} />
     <Route path="/admin/sources" component={() => <Workspace view="admin" />} />
