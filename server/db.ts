@@ -1,0 +1,137 @@
+import { and, desc, eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/mysql2";
+import {
+  InsertUser,
+  InsertUserPreference,
+  leads,
+  scrapeRuns,
+  sources,
+  subscriptions,
+  userLeadStates,
+  userPreferences,
+  users,
+} from "../drizzle/schema";
+import { ENV } from "./_core/env";
+
+let _db: ReturnType<typeof drizzle> | null = null;
+
+export async function getDb() {
+  if (!_db && process.env.DATABASE_URL) {
+    try {
+      _db = drizzle(process.env.DATABASE_URL);
+    } catch (error) {
+      console.warn("[Database] Failed to connect:", error);
+      _db = null;
+    }
+  }
+  return _db;
+}
+
+export async function upsertUser(user: InsertUser): Promise<void> {
+  if (!user.openId) throw new Error("User openId is required for upsert");
+  const db = await getDb();
+  if (!db) return;
+  const values: InsertUser = { openId: user.openId, lastSignedIn: user.lastSignedIn ?? new Date() };
+  const updateSet: Record<string, unknown> = { lastSignedIn: values.lastSignedIn };
+  for (const field of ["name", "email", "loginMethod"] as const) {
+    if (user[field] !== undefined) {
+      values[field] = user[field] ?? null;
+      updateSet[field] = values[field];
+    }
+  }
+  if (user.role !== undefined || user.openId === ENV.ownerOpenId) {
+    values.role = user.role ?? "admin";
+    updateSet.role = values.role;
+  }
+  await db.insert(users).values(values).onDuplicateKeyUpdate({ set: updateSet });
+}
+
+export async function getUserByOpenId(openId: string) {
+  const db = await getDb();
+  if (!db) return undefined;
+  const result = await db.select().from(users).where(eq(users.openId, openId)).limit(1);
+  return result[0];
+}
+
+export async function getPreferences(userId: number) {
+  const db = await getDb();
+  if (!db) return undefined;
+  const result = await db.select().from(userPreferences).where(eq(userPreferences.userId, userId)).limit(1);
+  return result[0];
+}
+
+export async function upsertPreferences(userId: number, input: Omit<InsertUserPreference, "userId">) {
+  const db = await getDb();
+  if (!db) return undefined;
+  const existing = await getPreferences(userId);
+  if (existing) {
+    await db.update(userPreferences).set(input).where(eq(userPreferences.userId, userId));
+  } else {
+    await db.insert(userPreferences).values({ userId, ...input });
+  }
+  return getPreferences(userId);
+}
+
+export async function getSubscriptionStatus(userId: number) {
+  const db = await getDb();
+  if (!db) return "none";
+  const rows = await db.select({ status: subscriptions.status }).from(subscriptions).where(eq(subscriptions.userId, userId)).orderBy(desc(subscriptions.createdAt)).limit(1);
+  return rows[0]?.status ?? "none";
+}
+
+export async function setLeadState(userId: number, leadId: number, field: "saved" | "dismissed" | "seen", value: boolean) {
+  const db = await getDb();
+  if (!db) return undefined;
+  const existing = await db.select().from(userLeadStates).where(and(eq(userLeadStates.userId, userId), eq(userLeadStates.leadId, leadId))).limit(1);
+  const values = { [field]: value } as Record<string, boolean>;
+  if (existing[0]) {
+    await db.update(userLeadStates).set(values).where(eq(userLeadStates.id, existing[0].id));
+  } else {
+    await db.insert(userLeadStates).values({ userId, leadId, ...values });
+  }
+  const updated = await db.select().from(userLeadStates).where(and(eq(userLeadStates.userId, userId), eq(userLeadStates.leadId, leadId))).limit(1);
+  return updated[0];
+}
+
+export async function getLeadById(leadId: number) {
+  const db = await getDb();
+  if (!db) return undefined;
+  const result = await db.select().from(leads).where(eq(leads.id, leadId)).limit(1);
+  return result[0];
+}
+
+export async function listPendingLeads() {
+  const db = await getDb();
+  if (!db) return undefined;
+  return db.select().from(leads).where(eq(leads.status, "pending")).orderBy(desc(leads.createdAt));
+}
+
+export async function updateLeadStatus(leadId: number, status: "approved" | "rejected" | "archived") {
+  const db = await getDb();
+  if (!db) return undefined;
+  const existing = await getLeadById(leadId);
+  if (!existing) return null;
+  await db.update(leads).set({ status }).where(eq(leads.id, leadId));
+  return getLeadById(leadId);
+}
+
+export async function listSources() {
+  const db = await getDb();
+  if (!db) return undefined;
+  return db.select().from(sources).orderBy(desc(sources.createdAt));
+}
+
+export async function listScrapeRuns() {
+  const db = await getDb();
+  if (!db) return undefined;
+  return db.select().from(scrapeRuns).orderBy(desc(scrapeRuns.startedAt)).limit(50);
+}
+
+export async function createScrapeRun(sourceId: number, status = "started") {
+  const db = await getDb();
+  if (!db) return undefined;
+  const result = await db.insert(scrapeRuns).values({ sourceId, status, foundCount: 0 });
+  return result;
+}
+
+export type { InsertUserPreference };

@@ -1,0 +1,7 @@
+# Verification Notes
+
+The feature audit verified that the public homepage renders the agency-focused value proposition, sample opportunity section, pricing anchor, FAQ accordion, inline source-quality disclaimer, and responsive mobile layout. The Pricing link moves to `#pricing`, the FAQ accordion expands, and the primary Start finding leads CTA reaches the Manus authentication flow. Protected routes such as `/dashboard` and `/admin` show the unauthenticated gate when no session cookie is present.
+
+Desktop screenshots verified the preferences, billing, source directory, and scrape-run console layouts. Mobile screenshots verified the homepage, sign-in gate, dashboard entry, and preferences layout. The audit fixed the preferences save button to call `preferences.update` with success/error toasts, added a clear billing feedback state while Stripe is unconfigured, made admin approval/rejection controls update visible state, and made Add source provide an explicit onboarding response. Regression tests now cover public leads, unauthorized preferences, billing status, and admin authorization; 9 tests pass and TypeScript checks pass.
+
+Remaining external-flow limitation: signed-in subscription/admin permutations require actual session roles and subscription rows. The implementation is protected by server procedures and role/status checks, and the test suite covers the protected procedure outcomes.
