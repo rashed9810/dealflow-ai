@@ -79,6 +79,29 @@ export async function getSubscriptionStatus(userId: number) {
   return rows[0]?.status ?? "none";
 }
 
+export async function getSubscription(userId: number) {
+  const db = await getDb();
+  if (!db) return undefined;
+  const rows = await db.select().from(subscriptions).where(eq(subscriptions.userId, userId)).orderBy(desc(subscriptions.createdAt)).limit(1);
+  return rows[0];
+}
+
+export async function upsertSubscription(input: typeof subscriptions.$inferInsert) {
+  const db = await getDb();
+  if (!db) return undefined;
+  const existing = input.stripeSubscriptionId
+    ? await db.select().from(subscriptions).where(eq(subscriptions.stripeSubscriptionId, input.stripeSubscriptionId)).limit(1)
+    : input.stripeCustomerId
+      ? await db.select().from(subscriptions).where(eq(subscriptions.stripeCustomerId, input.stripeCustomerId)).limit(1)
+      : [];
+  if (existing[0]) {
+    await db.update(subscriptions).set(input).where(eq(subscriptions.id, existing[0].id));
+    return { ...existing[0], ...input };
+  }
+  const result = await db.insert(subscriptions).values(input);
+  return { ...input, id: Number(result[0]?.insertId ?? 0) };
+}
+
 export async function setLeadState(userId: number, leadId: number, field: "saved" | "dismissed" | "seen", value: boolean) {
   const db = await getDb();
   if (!db) return undefined;

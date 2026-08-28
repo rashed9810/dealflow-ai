@@ -7,6 +7,8 @@ import { registerOAuthRoutes } from "./oauth";
 import { registerStorageProxy } from "./storageProxy";
 import { appRouter } from "../routers";
 import { createContext } from "./context";
+import { stripe, syncStripeSubscription, resolveWebhookUserId } from "./billing";
+import { ENV } from "./env";
 
 function isPortAvailable(port: number): Promise<boolean> {
   return new Promise(resolve => {
@@ -30,6 +32,23 @@ async function findAvailablePort(startPort: number = 3000): Promise<number> {
 async function startServer() {
   const app = express();
   const server = createServer(app);
+  app.post("/api/billing/webhook", express.raw({ type: "application/json" }), async (req, res) => {
+    if (!stripe || !ENV.stripeWebhookSecret) {
+      res.status(503).json({ error: "Stripe billing is not configured." });
+      return;
+    }
+    try {
+      const event = stripe.webhooks.constructEvent(req.body, req.headers["stripe-signature"] as string, ENV.stripeWebhookSecret);
+      if (event.type === "customer.subscription.created" || event.type === "customer.subscription.updated" || event.type === "customer.subscription.deleted") {
+        const subscription = event.data.object;
+        await syncStripeSubscription(subscription, await resolveWebhookUserId(subscription));
+      }
+      res.json({ received: true });
+    } catch (error) {
+      console.error("[Billing] Webhook failed", error);
+      res.status(400).json({ error: "Invalid Stripe webhook." });
+    }
+  });
   // Configure body parser with larger size limit for file uploads
   app.use(express.json({ limit: "50mb" }));
   app.use(express.urlencoded({ limit: "50mb", extended: true }));

@@ -15,6 +15,7 @@ export const users = mysqlTable("users", {
 export const subscriptions = mysqlTable("subscriptions", {
   id: int("id").autoincrement().primaryKey(),
   userId: int("userId").notNull(),
+  stripeCustomerId: varchar("stripeCustomerId", { length: 128 }).unique(),
   stripeSubscriptionId: varchar("stripeSubscriptionId", { length: 128 }).unique(),
   stripePriceId: varchar("stripePriceId", { length: 128 }),
   status: varchar("status", { length: 32 }).notNull(),

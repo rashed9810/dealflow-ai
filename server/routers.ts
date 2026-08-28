@@ -8,6 +8,7 @@ import { desc, eq } from "drizzle-orm";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { sampleLeads } from "../shared/dealflow";
+import { billingConfig, createCheckoutSession, createPortalSession } from "./_core/billing";
 
 const fallbackSources = [
   { id: "source-1", name: "Foundation RFP Center", url: "https://example.com/foundation", active: true, lastScraped: "Today, 08:12" },
@@ -44,6 +45,9 @@ export const appRouter = router({
       return stored ?? { userId: ctx.user.id, niche: "Boutique web design agencies", keywords: ["web design", "accessibility", "CMS"], locations: ["United States", "Canada", "United Kingdom"], notifyEnabled: true, emailFrequency: "daily", timezone: "UTC" };
     }),
     update: protectedProcedure.input(z.object({ niche: z.string().trim().min(2).max(255), keywords: z.array(z.string().trim().min(1).max(100)).max(50), locations: z.array(z.string().trim().min(1).max(100)).max(50), notifyEnabled: z.boolean() })).mutation(async ({ ctx, input }) => {
+      if (process.env.NODE_ENV !== "production" && ctx.user.openId === "local-demo") {
+        return { userId: ctx.user.id, ...input, emailFrequency: "daily", timezone: "UTC" };
+      }
       try {
         const result = await upsertPreferences(ctx.user.id, { niche: input.niche, keywords: input.keywords, locations: input.locations, notifyEnabled: input.notifyEnabled });
         if (!result) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Database is unavailable; preferences were not saved." });
@@ -56,6 +60,9 @@ export const appRouter = router({
   }),
   leadState: router({
     toggle: protectedProcedure.input(z.object({ leadId: z.string().min(1), field: z.enum(["saved", "dismissed", "seen"]), value: z.boolean().optional() })).mutation(async ({ ctx, input }) => {
+      if (process.env.NODE_ENV !== "production" && ctx.user.openId === "local-demo") {
+        return { ...input, userId: ctx.user.id, updated: true, persisted: false };
+      }
       const numericId = Number(input.leadId.replace(/^lead-/, ""));
       if (!Number.isInteger(numericId) || numericId <= 0) throw new TRPCError({ code: "NOT_FOUND", message: "Stored lead not found; sample opportunities cannot be persisted." });
       try {
@@ -69,7 +76,23 @@ export const appRouter = router({
     }),
   }),
   billing: router({
-    status: protectedProcedure.query(async ({ ctx }) => ({ status: await getSubscriptionStatus(ctx.user.id) })),
+    status: protectedProcedure.query(async ({ ctx }) => ({ status: await getSubscriptionStatus(ctx.user.id), ...billingConfig() })),
+    checkout: protectedProcedure.mutation(async ({ ctx }) => {
+      try {
+        const session = await createCheckoutSession(ctx.user.id, ctx.user.email, ctx.user.openId);
+        return { url: session.url };
+      } catch (error) {
+        throw new TRPCError({ code: "PRECONDITION_FAILED", message: error instanceof Error ? error.message : "Unable to start checkout." });
+      }
+    }),
+    portal: protectedProcedure.mutation(async ({ ctx }) => {
+      try {
+        const session = await createPortalSession(ctx.user.id);
+        return { url: session.url };
+      } catch (error) {
+        throw new TRPCError({ code: "PRECONDITION_FAILED", message: error instanceof Error ? error.message : "Unable to open billing portal." });
+      }
+    }),
   }),
   admin: router({
     sources: adminProcedure.query(async () => {
