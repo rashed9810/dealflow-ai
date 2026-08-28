@@ -18,11 +18,23 @@ export const startLogin = () => {
   const apiUrl = import.meta.env.VITE_API_URL || "http://localhost:3000";
   const redirectUri = `${apiUrl}/api/oauth/callback`;
 
+  if (!oauthPortalUrl) {
+    if (import.meta.env.DEV) {
+      window.location.href = `${apiUrl}/api/auth/demo-login`;
+    }
+    return;
+  }
+
+  if (!appId) {
+    console.warn("[Auth] VITE_APP_ID is not configured.");
+    return;
+  }
+
   const nonce = crypto.randomUUID();
   document.cookie = `${OAUTH_STATE_COOKIE}=${nonce}; Path=/; Max-Age=600; SameSite=None; Secure`;
   const state = encodeOAuthState({ redirectUri, nonce });
 
-  const url = new URL(`${oauthPortalUrl}/app-auth`);
+  const url = new URL("/app-auth", oauthPortalUrl);
   url.searchParams.set("appId", appId);
   url.searchParams.set("redirectUri", redirectUri);
   url.searchParams.set("state", state);

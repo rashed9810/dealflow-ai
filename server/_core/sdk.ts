@@ -154,7 +154,7 @@ class SDKServer {
   }
 
   private getSessionSecret() {
-    const secret = ENV.cookieSecret;
+    const secret = ENV.cookieSecret || (ENV.isProduction ? "" : "dealflow-local-development-secret");
     return new TextEncoder().encode(secret);
   }
 
@@ -170,7 +170,7 @@ class SDKServer {
     return this.signSession(
       {
         openId,
-        appId: ENV.appId,
+        appId: ENV.appId || (ENV.isProduction ? "" : "local-development"),
         name: options.name || "",
       },
       options
@@ -286,6 +286,20 @@ class SDKServer {
     }
 
     const sessionUserId = session.openId;
+    if (!ENV.isProduction && sessionUserId === "local-demo") {
+      const now = new Date();
+      return {
+        id: 0,
+        openId: sessionUserId,
+        name: "Local Demo User",
+        email: "demo@localhost",
+        loginMethod: "local",
+        role: "admin",
+        createdAt: now,
+        updatedAt: now,
+        lastSignedIn: now,
+      };
+    }
     const signedInAt = new Date();
     let user = await db.getUserByOpenId(sessionUserId);
 

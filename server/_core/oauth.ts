@@ -11,6 +11,19 @@ function getQueryParam(req: Request, key: string): string | undefined {
 }
 
 export function registerOAuthRoutes(app: Express) {
+  if (process.env.NODE_ENV !== "production") {
+    app.get("/api/auth/demo-login", async (req: Request, res: Response) => {
+      const sessionToken = await sdk.createSessionToken("local-demo", {
+        name: "Local Demo User",
+      });
+      res.cookie(COOKIE_NAME, sessionToken, {
+        ...getSessionCookieOptions(req),
+        maxAge: ONE_YEAR_MS,
+      });
+      res.redirect(302, `${process.env.FRONTEND_URL || "http://localhost:5173"}/dashboard`);
+    });
+  }
+
   app.get("/api/oauth/callback", async (req: Request, res: Response) => {
     const code = getQueryParam(req, "code");
     const state = getQueryParam(req, "state");
@@ -56,7 +69,7 @@ export function registerOAuthRoutes(app: Express) {
       const cookieOptions = getSessionCookieOptions(req);
       res.cookie(COOKIE_NAME, sessionToken, { ...cookieOptions, maxAge: ONE_YEAR_MS });
 
-      res.redirect(302, process.env.FRONTEND_URL || "http://localhost:5173/");
+      res.redirect(302, `${process.env.FRONTEND_URL || "http://localhost:5173"}/dashboard`);
     } catch (error) {
       console.error("[OAuth] Callback failed", error);
       res.status(500).json({ error: "OAuth callback failed" });

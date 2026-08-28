@@ -23,6 +23,18 @@ The frontend uses `VITE_API_URL` for the backend URL and defaults to `http://loc
 
 The managed project already supplies its core database, session, OAuth, and built-in API variables. Before enabling production billing, email delivery, or external source ingestion, add the relevant secrets through the project’s Secrets settings. The expected integration values are shown below.
 
+For local OAuth sign-in, the frontend and backend must receive the same application configuration:
+
+```text
+VITE_OAUTH_PORTAL_URL=<your OAuth portal URL>
+VITE_APP_ID=<your registered application ID>
+OAUTH_SERVER_URL=<your OAuth API URL>
+VITE_API_URL=http://localhost:3000
+FRONTEND_URL=http://localhost:5173/
+```
+
+Do not commit real credentials. Without the portal URL and registered app ID, sign-in safely does not start because there is no valid OAuth provider to redirect to.
+
 | Variable | Purpose |
 | --- | --- |
 | `STRIPE_SECRET_KEY` | Server-side Stripe API access for Checkout and subscription state. |
