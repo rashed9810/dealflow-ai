@@ -1,5 +1,5 @@
 import Stripe from "stripe";
-import { getSubscription, getUserByOpenId, upsertSubscription } from "../db";
+import { createInvoice, getSubscription, getUserByOpenId, listInvoices, upsertBillingInformation, upsertPaymentMethod, upsertSubscription } from "../db";
 import { ENV } from "./env";
 
 export const stripe = ENV.stripeSecretKey ? new Stripe(ENV.stripeSecretKey) : null;
@@ -63,4 +63,86 @@ export async function resolveWebhookUserId(subscription: Stripe.Subscription) {
   if (!openId) return undefined;
   const user = await getUserByOpenId(openId);
   return user?.id;
+}
+
+export async function cancelSubscription(userId: number) {
+  if (!stripe) throw new Error("Stripe billing is not configured.");
+  const subscription = await getSubscription(userId);
+  if (!subscription?.stripeSubscriptionId) throw new Error("No active subscription found.");
+  const stripeSubscription = await stripe.subscriptions.update(subscription.stripeSubscriptionId, { cancel_at_period_end: true });
+  await upsertSubscription({
+    userId,
+    stripeCustomerId: subscription.stripeCustomerId,
+    stripeSubscriptionId: stripeSubscription.id,
+    stripePriceId: stripeSubscription.items.data[0]?.price.id,
+    status: stripeSubscription.status,
+    plan: "pro",
+    currentPeriodEnd: subscription.currentPeriodEnd,
+    cancelAtPeriodEnd: true,
+  });
+  return stripeSubscription;
+}
+
+export async function resumeSubscription(userId: number) {
+  if (!stripe) throw new Error("Stripe billing is not configured.");
+  const subscription = await getSubscription(userId);
+  if (!subscription?.stripeSubscriptionId) throw new Error("No subscription found to resume.");
+  const stripeSubscription = await stripe.subscriptions.update(subscription.stripeSubscriptionId, { cancel_at_period_end: false });
+  await upsertSubscription({
+    userId,
+    stripeCustomerId: subscription.stripeCustomerId,
+    stripeSubscriptionId: stripeSubscription.id,
+    stripePriceId: stripeSubscription.items.data[0]?.price.id,
+    status: stripeSubscription.status,
+    plan: "pro",
+    currentPeriodEnd: subscription.currentPeriodEnd,
+    cancelAtPeriodEnd: false,
+  });
+  return stripeSubscription;
+}
+
+export async function getStripePaymentMethods(customerId: string) {
+  if (!stripe) return [];
+  const paymentMethods = await stripe.paymentMethods.list({ customer: customerId, type: "card" });
+  return paymentMethods.data.map(pm => ({
+    id: pm.id,
+    type: pm.type,
+    last4: pm.card?.last4,
+    expMonth: pm.card?.exp_month,
+    expYear: pm.card?.exp_year,
+    brand: pm.card?.brand,
+    isDefault: false,
+  }));
+}
+
+export async function getStripeInvoices(customerId: string, limit = 50) {
+  if (!stripe) return [];
+  const stripeInvoices = await stripe.invoices.list({ customer: customerId, limit });
+  return stripeInvoices.data.map((invoice: any) => ({
+    id: invoice.id,
+    amount: invoice.amount_paid / 100,
+    currency: invoice.currency.toUpperCase(),
+    status: invoice.status === "paid" ? "paid" : invoice.status === "open" ? "pending" : invoice.status === "void" ? "failed" : invoice.status,
+    description: invoice.description || "DealFlow Pro subscription",
+    plan: "pro",
+    provider: "stripe",
+    providerInvoiceId: invoice.id,
+    providerPaymentId: typeof invoice.payment_intent === "string" ? invoice.payment_intent : undefined,
+    createdAt: new Date(invoice.created * 1000),
+  }));
+}
+
+export async function getBillingInfoFromStripe(customerId: string) {
+  if (!stripe) return undefined;
+  const customer = await stripe.customers.retrieve(customerId);
+  if (!customer || customer.deleted) return undefined;
+  return {
+    fullName: customer.name || undefined,
+    email: customer.email || undefined,
+    companyName: customer.address?.line1 || undefined,
+    country: customer.address?.country || undefined,
+    address: customer.address?.line1 || undefined,
+    city: customer.address?.city || undefined,
+    postalCode: customer.address?.postal_code || undefined,
+  };
 }

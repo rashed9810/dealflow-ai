@@ -23,6 +23,67 @@ export const subscriptions = mysqlTable("subscriptions", {
   currentPeriodEnd: datetime("currentPeriodEnd"),
   cancelAtPeriodEnd: boolean("cancelAtPeriodEnd").default(false).notNull(),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+});
+
+export const billingInformation = mysqlTable("billingInformation", {
+  id: int("id").autoincrement().primaryKey(),
+  userId: int("userId").notNull().unique(),
+  fullName: text("fullName"),
+  email: varchar("email", { length: 320 }),
+  companyName: text("companyName"),
+  country: varchar("country", { length: 128 }),
+  address: text("address"),
+  city: varchar("city", { length: 128 }),
+  postalCode: varchar("postalCode", { length: 32 }),
+  taxId: varchar("taxId", { length: 128 }),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+});
+
+export const invoices = mysqlTable("invoices", {
+  id: int("id").autoincrement().primaryKey(),
+  userId: int("userId").notNull(),
+  subscriptionId: varchar("subscriptionId", { length: 128 }),
+  amount: decimal("amount", { precision: 12, scale: 2 }).notNull(),
+  currency: varchar("currency", { length: 8 }).default("USD").notNull(),
+  status: varchar("status", { length: 32 }).notNull(),
+  description: text("description"),
+  plan: varchar("plan", { length: 64 }).default("pro"),
+  provider: varchar("provider", { length: 64 }).notNull(),
+  providerInvoiceId: varchar("providerInvoiceId", { length: 255 }),
+  providerPaymentId: varchar("providerPaymentId", { length: 255 }),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+});
+
+export const paymentMethods = mysqlTable("paymentMethods", {
+  id: int("id").autoincrement().primaryKey(),
+  userId: int("userId").notNull(),
+  provider: varchar("provider", { length: 64 }).notNull(),
+  providerPaymentMethodId: varchar("providerPaymentMethodId", { length: 255 }),
+  type: varchar("type", { length: 64 }).notNull(),
+  last4: varchar("last4", { length: 4 }),
+  expMonth: int("expMonth"),
+  expYear: int("expYear"),
+  brand: varchar("brand", { length: 64 }),
+  isDefault: boolean("isDefault").default(false).notNull(),
+  phoneNumber: varchar("phoneNumber", { length: 32 }),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+});
+
+export const bangladeshTransactions = mysqlTable("bangladeshTransactions", {
+  id: int("id").autoincrement().primaryKey(),
+  userId: int("userId").notNull(),
+  subscriptionId: varchar("subscriptionId", { length: 128 }),
+  amount: decimal("amount", { precision: 12, scale: 2 }).notNull(),
+  currency: varchar("currency", { length: 8 }).default("BDT").notNull(),
+  method: varchar("method", { length: 64 }).notNull(),
+  providerTransactionId: varchar("providerTransactionId", { length: 255 }),
+  status: varchar("status", { length: 32 }).notNull(),
+  phoneNumber: varchar("phoneNumber", { length: 32 }),
+  reference: varchar("reference", { length: 255 }),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
 });
 
 export const userPreferences = mysqlTable("userPreferences", {
@@ -106,3 +167,13 @@ export type InsertUser = typeof users.$inferInsert;
 export type Lead = typeof leads.$inferSelect;
 export type UserPreference = typeof userPreferences.$inferSelect;
 export type InsertUserPreference = typeof userPreferences.$inferInsert;
+export type Subscription = typeof subscriptions.$inferSelect;
+export type InsertSubscription = typeof subscriptions.$inferInsert;
+export type BillingInformation = typeof billingInformation.$inferSelect;
+export type InsertBillingInformation = typeof billingInformation.$inferInsert;
+export type Invoice = typeof invoices.$inferSelect;
+export type InsertInvoice = typeof invoices.$inferInsert;
+export type PaymentMethod = typeof paymentMethods.$inferSelect;
+export type InsertPaymentMethod = typeof paymentMethods.$inferInsert;
+export type BangladeshTransaction = typeof bangladeshTransactions.$inferSelect;
+export type InsertBangladeshTransaction = typeof bangladeshTransactions.$inferInsert;

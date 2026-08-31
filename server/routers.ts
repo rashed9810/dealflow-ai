@@ -2,13 +2,39 @@ import { COOKIE_NAME } from "@shared/const";
 import { getSessionCookieOptions } from "./_core/cookies";
 import { systemRouter } from "./_core/systemRouter";
 import { adminProcedure, protectedProcedure, publicProcedure, router } from "./_core/trpc";
-import { createScrapeRun, getLeadById, getPreferences, getSubscriptionStatus, listPendingLeads, listScrapeRuns, listSources, setLeadState, updateLeadStatus, updateUserProfile, upsertPreferences } from "./db";
+import { billingConfig, cancelSubscription, createCheckoutSession, createPortalSession, getBillingInfoFromStripe, getStripeInvoices, getStripePaymentMethods, resumeSubscription } from "./_core/billing";
+import { getBdtExchangeRate } from "./_core/exchangeRate";
+import { createBangladeshPaymentSession, getSupportedBangladeshMethods, validateBangladeshPaymentRequest } from "./_core/bdPayments";
+import {
+  createBangladeshTransaction,
+  createInvoice,
+  createScrapeRun,
+  deletePaymentMethod,
+  getBillingInformation,
+  getInvoiceById as getLocalInvoiceById,
+  getLeadById,
+  getPreferences,
+  getSubscription,
+  getSubscriptionStatus,
+  listBangladeshTransactions,
+  listInvoices as listLocalInvoices,
+  listPaymentMethods as listLocalPaymentMethods,
+  listPendingLeads,
+  listScrapeRuns,
+  listSources,
+  setLeadState,
+  updateBangladeshTransactionStatus,
+  updateInvoiceStatus,
+  updateLeadStatus,
+  updateUserProfile,
+  upsertBillingInformation,
+  upsertPreferences,
+} from "./db";
 import { subscriptions } from "../drizzle/schema";
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { sampleLeads } from "../shared/dealflow";
-import { billingConfig, createCheckoutSession, createPortalSession } from "./_core/billing";
 
 const fallbackSources = [
   { id: "source-1", name: "Foundation RFP Center", url: "https://example.com/foundation", active: true, lastScraped: "Today, 08:12" },
@@ -87,6 +113,14 @@ export const appRouter = router({
   }),
   billing: router({
     status: protectedProcedure.query(async ({ ctx }) => ({ status: await getSubscriptionStatus(ctx.user.id), ...billingConfig() })),
+    subscription: protectedProcedure.query(async ({ ctx }) => {
+      const stored = await getSubscription(ctx.user.id);
+      if (!stored) return { plan: "pro", status: "none" as const, amount: 149, currency: "USD" };
+      return { plan: stored.plan, status: stored.status, amount: 149, currency: "USD", currentPeriodEnd: stored.currentPeriodEnd, cancelAtPeriodEnd: stored.cancelAtPeriodEnd };
+    }),
+    exchangeRate: protectedProcedure.query(async () => {
+      return getBdtExchangeRate();
+    }),
     checkout: protectedProcedure.mutation(async ({ ctx }) => {
       try {
         const session = await createCheckoutSession(ctx.user.id, ctx.user.email, ctx.user.openId);
@@ -102,6 +136,137 @@ export const appRouter = router({
       } catch (error) {
         throw new TRPCError({ code: "PRECONDITION_FAILED", message: error instanceof Error ? error.message : "Unable to open billing portal." });
       }
+    }),
+    cancel: protectedProcedure.mutation(async ({ ctx }) => {
+      try {
+        const result = await cancelSubscription(ctx.user.id);
+        return { success: true, status: result.status, cancelAtPeriodEnd: result.cancel_at_period_end };
+      } catch (error) {
+        throw new TRPCError({ code: "PRECONDITION_FAILED", message: error instanceof Error ? error.message : "Unable to cancel subscription." });
+      }
+    }),
+    resume: protectedProcedure.mutation(async ({ ctx }) => {
+      try {
+        const result = await resumeSubscription(ctx.user.id);
+        return { success: true, status: result.status, cancelAtPeriodEnd: result.cancel_at_period_end };
+      } catch (error) {
+        throw new TRPCError({ code: "PRECONDITION_FAILED", message: error instanceof Error ? error.message : "Unable to resume subscription." });
+      }
+    }),
+    paymentMethods: protectedProcedure.query(async ({ ctx }) => {
+      const subscription = await getSubscription(ctx.user.id);
+      const localMethods = await listLocalPaymentMethods(ctx.user.id);
+      if (subscription?.stripeCustomerId) {
+        const stripeMethods = await getStripePaymentMethods(subscription.stripeCustomerId);
+        return [...localMethods, ...stripeMethods.map(m => ({ ...m, provider: "stripe" as const }))];
+      }
+      return localMethods;
+    }),
+    invoices: protectedProcedure.query(async ({ ctx }) => {
+      const localInvoices = await listLocalInvoices(ctx.user.id);
+      const subscription = await getSubscription(ctx.user.id);
+      if (subscription?.stripeCustomerId) {
+        const stripeInvoices = await getStripeInvoices(subscription.stripeCustomerId);
+        const merged: any[] = [...localInvoices];
+        for (const si of stripeInvoices) {
+          const exists = localInvoices.some((li: any) => li.providerInvoiceId === si.providerInvoiceId);
+          if (!exists) {
+            await createInvoice({ userId: ctx.user.id, amount: si.amount as any, currency: si.currency, status: si.status, description: si.description, plan: si.plan, provider: si.provider, providerInvoiceId: si.providerInvoiceId, providerPaymentId: si.providerPaymentId ?? null });
+            merged.push(si);
+          }
+        }
+        return merged.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+      }
+      return localInvoices;
+    }),
+    invoice: protectedProcedure.input(z.object({ id: z.number() })).query(async ({ ctx, input }) => {
+      const local = await getLocalInvoiceById(ctx.user.id, input.id);
+      if (local) return local;
+      throw new TRPCError({ code: "NOT_FOUND", message: "Invoice not found." });
+    }),
+    billingInformation: protectedProcedure.query(async ({ ctx }) => {
+      const stored = await getBillingInformation(ctx.user.id);
+      if (stored) return stored;
+      const subscription = await getSubscription(ctx.user.id);
+      if (subscription?.stripeCustomerId) {
+        const stripeInfo = await getBillingInfoFromStripe(subscription.stripeCustomerId);
+        if (stripeInfo) {
+          const created = await upsertBillingInformation({ userId: ctx.user.id, ...stripeInfo });
+          return created;
+        }
+      }
+      return { userId: ctx.user.id };
+    }),
+    updateBillingInformation: protectedProcedure.input(z.object({
+      fullName: z.string().trim().min(1).max(120).optional(),
+      email: z.string().trim().email().max(320).optional(),
+      companyName: z.string().trim().max(255).optional(),
+      country: z.string().trim().max(128).optional(),
+      address: z.string().trim().max(255).optional(),
+      city: z.string().trim().max(128).optional(),
+      postalCode: z.string().trim().max(32).optional(),
+      taxId: z.string().trim().max(128).optional(),
+    })).mutation(async ({ ctx, input }) => {
+      const existing = await getBillingInformation(ctx.user.id);
+      const data = { ...existing, ...input, userId: ctx.user.id };
+      const result = await upsertBillingInformation(data);
+      if (!result) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Billing information could not be saved." });
+      return result;
+    }),
+    bdMethods: protectedProcedure.query(() => getSupportedBangladeshMethods()),
+    createBangladeshPayment: protectedProcedure.input(z.object({
+      amount: z.number().positive(),
+      method: z.string().min(1),
+      phoneNumber: z.string().optional(),
+      reference: z.string().optional(),
+    })).mutation(async ({ ctx, input }) => {
+      const validation = validateBangladeshPaymentRequest({
+        userId: ctx.user.id,
+        amount: input.amount,
+        currency: "BDT",
+        method: input.method,
+        phoneNumber: input.phoneNumber,
+        reference: input.reference,
+      });
+      if (!validation.valid) {
+        throw new TRPCError({ code: "BAD_REQUEST", message: validation.error || "Invalid payment request." });
+      }
+      const transaction = await createBangladeshTransaction({
+        userId: ctx.user.id,
+        amount: String(input.amount),
+        currency: "BDT",
+        method: input.method,
+        status: "pending",
+        phoneNumber: input.phoneNumber,
+        reference: input.reference,
+      });
+      const result = await createBangladeshPaymentSession({
+        userId: ctx.user.id,
+        subscriptionId: undefined,
+        amount: input.amount,
+        currency: "BDT",
+        method: input.method,
+        phoneNumber: input.phoneNumber,
+        reference: input.reference,
+      });
+      if (result.success && result.transactionId && transaction) {
+        await updateBangladeshTransactionStatus(transaction.id, result.status, result.providerTransactionId);
+        await createInvoice({
+          userId: ctx.user.id,
+          amount: String(input.amount),
+          currency: "BDT",
+          status: result.status,
+          description: `Bangladesh payment via ${input.method}`,
+          plan: "pro",
+          provider: "bangladesh_gateway",
+          providerInvoiceId: result.transactionId,
+          providerPaymentId: result.providerTransactionId ?? null,
+        });
+      }
+      return result;
+    }),
+    bdTransactions: protectedProcedure.query(async ({ ctx }) => {
+      return listBangladeshTransactions(ctx.user.id);
     }),
   }),
   admin: router({

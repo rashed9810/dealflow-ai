@@ -1,6 +1,11 @@
 import { and, desc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
 import {
+  InsertBillingInformation,
+  InsertBangladeshTransaction,
+  InsertInvoice,
+  InsertPaymentMethod,
+  InsertSubscription,
   InsertUser,
   InsertUserPreference,
   leads,
@@ -10,6 +15,10 @@ import {
   userLeadStates,
   userPreferences,
   users,
+  billingInformation,
+  invoices,
+  paymentMethods,
+  bangladeshTransactions,
 } from "../drizzle/schema";
 import { ENV } from "./_core/env";
 
@@ -108,6 +117,107 @@ export async function upsertSubscription(input: typeof subscriptions.$inferInser
   }
   const result = await db.insert(subscriptions).values(input);
   return { ...input, id: Number(result[0]?.insertId ?? 0) };
+}
+
+export async function getBillingInformation(userId: number) {
+  const db = await getDb();
+  if (!db) return undefined;
+  const rows = await db.select().from(billingInformation).where(eq(billingInformation.userId, userId)).limit(1);
+  return rows[0];
+}
+
+export async function upsertBillingInformation(input: typeof billingInformation.$inferInsert) {
+  const db = await getDb();
+  if (!db) return undefined;
+  const existing = await db.select().from(billingInformation).where(eq(billingInformation.userId, input.userId)).limit(1);
+  if (existing[0]) {
+    await db.update(billingInformation).set(input).where(eq(billingInformation.id, existing[0].id));
+    return { ...existing[0], ...input };
+  }
+  const result = await db.insert(billingInformation).values(input);
+  return { ...input, id: Number(result[0]?.insertId ?? 0) };
+}
+
+export async function listInvoices(userId: number, limit = 50) {
+  const db = await getDb();
+  if (!db) return [];
+  return db.select().from(invoices).where(eq(invoices.userId, userId)).orderBy(desc(invoices.createdAt)).limit(limit);
+}
+
+export async function getInvoiceById(userId: number, invoiceId: number) {
+  const db = await getDb();
+  if (!db) return undefined;
+  const rows = await db.select().from(invoices).where(and(eq(invoices.id, invoiceId), eq(invoices.userId, userId))).limit(1);
+  return rows[0];
+}
+
+export async function createInvoice(input: typeof invoices.$inferInsert) {
+  const db = await getDb();
+  if (!db) return undefined;
+  const result = await db.insert(invoices).values(input);
+  return { ...input, id: Number(result[0]?.insertId ?? 0) };
+}
+
+export async function updateInvoiceStatus(invoiceId: number, status: string, providerPaymentId?: string) {
+  const db = await getDb();
+  if (!db) return undefined;
+  const setData: Record<string, unknown> = { status };
+  if (providerPaymentId) setData.providerPaymentId = providerPaymentId;
+  await db.update(invoices).set(setData).where(eq(invoices.id, invoiceId));
+  const rows = await db.select().from(invoices).where(eq(invoices.id, invoiceId)).limit(1);
+  return rows[0];
+}
+
+export async function listPaymentMethods(userId: number) {
+  const db = await getDb();
+  if (!db) return [];
+  return db.select().from(paymentMethods).where(eq(paymentMethods.userId, userId)).orderBy(desc(paymentMethods.createdAt));
+}
+
+export async function upsertPaymentMethod(input: typeof paymentMethods.$inferInsert) {
+  const db = await getDb();
+  if (!db) return undefined;
+  const existing = input.providerPaymentMethodId
+    ? await db.select().from(paymentMethods).where(eq(paymentMethods.providerPaymentMethodId, input.providerPaymentMethodId)).limit(1)
+    : [];
+  if (existing[0]) {
+    await db.update(paymentMethods).set({ ...input, updatedAt: new Date() }).where(eq(paymentMethods.id, existing[0].id));
+    return { ...existing[0], ...input };
+  }
+  const result = await db.insert(paymentMethods).values(input);
+  return { ...input, id: Number(result[0]?.insertId ?? 0) };
+}
+
+export async function deletePaymentMethod(userId: number, paymentMethodId: number) {
+  const db = await getDb();
+  if (!db) return false;
+  const existing = await db.select().from(paymentMethods).where(and(eq(paymentMethods.id, paymentMethodId), eq(paymentMethods.userId, userId))).limit(1);
+  if (!existing[0]) return false;
+  await db.delete(paymentMethods).where(eq(paymentMethods.id, paymentMethodId));
+  return true;
+}
+
+export async function createBangladeshTransaction(input: typeof bangladeshTransactions.$inferInsert) {
+  const db = await getDb();
+  if (!db) return undefined;
+  const result = await db.insert(bangladeshTransactions).values(input);
+  return { ...input, id: Number(result[0]?.insertId ?? 0) };
+}
+
+export async function listBangladeshTransactions(userId: number, limit = 50) {
+  const db = await getDb();
+  if (!db) return [];
+  return db.select().from(bangladeshTransactions).where(eq(bangladeshTransactions.userId, userId)).orderBy(desc(bangladeshTransactions.createdAt)).limit(limit);
+}
+
+export async function updateBangladeshTransactionStatus(transactionId: number, status: string, providerTransactionId?: string) {
+  const db = await getDb();
+  if (!db) return undefined;
+  const setData: Record<string, unknown> = { status };
+  if (providerTransactionId) setData.providerTransactionId = providerTransactionId;
+  await db.update(bangladeshTransactions).set(setData).where(eq(bangladeshTransactions.id, transactionId));
+  const rows = await db.select().from(bangladeshTransactions).where(eq(bangladeshTransactions.id, transactionId)).limit(1);
+  return rows[0];
 }
 
 export async function setLeadState(userId: number, leadId: number, field: "saved" | "dismissed" | "seen", value: boolean) {
