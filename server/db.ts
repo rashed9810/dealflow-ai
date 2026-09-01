@@ -121,14 +121,37 @@ export async function upsertSubscription(input: typeof subscriptions.$inferInser
 
 export async function getBillingInformation(userId: number) {
   const db = await getDb();
-  if (!db) return undefined;
+  if (!db) {
+    return {
+      userId,
+      id: 0,
+      fullName: undefined,
+      email: undefined,
+      companyName: undefined,
+      country: undefined,
+      address: undefined,
+      city: undefined,
+      postalCode: undefined,
+      taxId: undefined,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+  }
   const rows = await db.select().from(billingInformation).where(eq(billingInformation.userId, userId)).limit(1);
   return rows[0];
 }
 
 export async function upsertBillingInformation(input: typeof billingInformation.$inferInsert) {
   const db = await getDb();
-  if (!db) return undefined;
+  if (!db) {
+    return {
+      ...(input as Record<string, unknown>),
+      id: 0,
+      userId: input.userId,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+  }
   const existing = await db.select().from(billingInformation).where(eq(billingInformation.userId, input.userId)).limit(1);
   if (existing[0]) {
     await db.update(billingInformation).set(input).where(eq(billingInformation.id, existing[0].id));

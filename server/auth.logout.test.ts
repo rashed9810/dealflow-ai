@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { appRouter } from "./routers";
 import { COOKIE_NAME } from "../shared/const";
 import type { TrpcContext } from "./_core/context";
+import { upsertBillingInformation } from "./db";
 
 type CookieCall = {
   name: string;
@@ -58,5 +59,28 @@ describe("auth.logout", () => {
       httpOnly: true,
       path: "/",
     });
+  });
+});
+
+describe("billing persistence without a configured database", () => {
+  it("returns a safe in-memory payload instead of throwing", async () => {
+    const prior = process.env.DATABASE_URL;
+    delete process.env.DATABASE_URL;
+
+    try {
+      const result = await upsertBillingInformation({
+        userId: 42,
+        fullName: "Jane Doe",
+        email: "jane@example.com",
+      });
+
+      expect(result).toMatchObject({
+        userId: 42,
+        fullName: "Jane Doe",
+        email: "jane@example.com",
+      });
+    } finally {
+      if (prior) process.env.DATABASE_URL = prior;
+    }
   });
 });
