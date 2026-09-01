@@ -1,81 +1,237 @@
 import { useAuth } from "@/_core/hooks/useAuth";
 import { trpc } from "@/lib/trpc";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
-import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { Separator } from "@/components/ui/separator";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
-import { ArrowRight, Banknote, CalendarDays, CheckCircle2, CircleDollarSign, Clock, CreditCard, ExternalLink, FileText, Globe, Mail, MapPin, Phone, Plus, RefreshCw, Shield, Trash2, XCircle, Building2, Hash, AlertTriangle, UserRound } from "lucide-react";
-import { useMemo, useState, useEffect } from "react";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import {
+  ArrowRight,
+  Banknote,
+  Building2,
+  CheckCircle2,
+  ChevronRight,
+  Clock,
+  CreditCard,
+  ExternalLink,
+  FileText,
+  Globe,
+  Hash,
+  Info,
+  Mail,
+  MapPin,
+  Pencil,
+  RefreshCw,
+  Settings2,
+  ShieldCheck,
+  Sparkles,
+  TriangleAlert,
+  UserRound,
+  Wallet,
+  XCircle,
+} from "lucide-react";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
 const PLAN_PRICE = 149;
 const PLAN_CURRENCY = "USD";
+const PLAN_TRIAL_DAYS = 7;
 
-function PageIntro({ eyebrow, title, copy }: { eyebrow: string; title: string; copy: string }) {
-  return (
-    <div className="flex flex-col justify-between gap-5 md:flex-row md:items-end">
-      <div>
-        <p className="text-xs font-semibold uppercase tracking-[.2em] text-blue-600">{eyebrow}</p>
-        <h1 className="mt-2 text-3xl font-semibold tracking-[-0.04em]">{title}</h1>
-        <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-500">{copy}</p>
-      </div>
-    </div>
-  );
+function cn(...classes: Array<string | undefined | false | null>): string {
+  return classes.filter(Boolean).join(" ");
 }
 
-function SectionHeader({ eyebrow, title, description, action }: { eyebrow: string; title: string; description: string; action?: React.ReactNode }) {
-  return (
-    <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-      <div>
-        <p className="text-xs font-semibold uppercase tracking-[.2em] text-blue-600">{eyebrow}</p>
-        <h2 className="mt-2 text-xl font-semibold tracking-tight">{title}</h2>
-        <p className="mt-1 text-sm text-slate-500">{description}</p>
-      </div>
-      {action}
-    </div>
-  );
+function formatMoney(amount: number | string, currency: string): string {
+  const value = typeof amount === "string" ? Number(amount) : amount;
+  const num = Number.isFinite(value) ? value : 0;
+  const safeCurrency = (currency || "USD").toUpperCase();
+  try {
+    return new Intl.NumberFormat("en-US", {
+      style: "currency",
+      currency: safeCurrency,
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }).format(num);
+  } catch {
+    return `${safeCurrency} ${num.toFixed(2)}`;
+  }
 }
 
-function StatusBadge({ status }: { status?: string }) {
-  if (!status) return <Badge variant="secondary">Not subscribed</Badge>;
+function formatDate(value: Date | string | null | undefined, options?: Intl.DateTimeFormatOptions): string {
+  if (!value) return "—";
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  return date.toLocaleDateString(undefined, options ?? { year: "numeric", month: "short", day: "numeric" });
+}
+
+function formatDateTime(value: Date | string | null | undefined): string {
+  if (!value) return "—";
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  return date.toLocaleString(undefined, { year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+}
+
+type StatusKind = never; // legacy placeholder removed
+
+function statusLabel(status: string | undefined | null): string {
+  if (!status || status === "none") return "Inactive";
   const map: Record<string, string> = {
-    active: "bg-emerald-50 text-emerald-700 hover:bg-emerald-50",
-    trialing: "bg-blue-50 text-blue-700 hover:bg-blue-50",
-    past_due: "bg-amber-50 text-amber-700 hover:bg-amber-50",
-    canceled: "bg-slate-100 text-slate-600 hover:bg-slate-100",
-    cancelled: "bg-slate-100 text-slate-600 hover:bg-slate-100",
-    incomplete: "bg-red-50 text-red-700 hover:bg-red-50",
-    incomplete_expired: "bg-red-50 text-red-700 hover:bg-red-50",
-    unpaid: "bg-red-50 text-red-700 hover:bg-red-50",
+    active: "Active",
+    trialing: "Trial",
+    past_due: "Past due",
+    incomplete: "Incomplete",
+    incomplete_expired: "Expired",
+    unpaid: "Unpaid",
+    canceled: "Cancelled",
+    cancelled: "Cancelled",
   };
-  return <Badge className={map[status] ?? "bg-slate-100 text-slate-600 hover:bg-slate-100"}>{status}</Badge>;
+  return map[status] ?? status;
 }
 
-function PaymentMethodIcon({ type, brand }: { type?: string; brand?: string }) {
-  if (brand === "visa") return <div className="flex h-8 w-12 items-center justify-center rounded-md bg-blue-50 text-xs font-bold text-blue-700">VISA</div>;
-  if (brand === "mastercard") return <div className="flex h-8 w-12 items-center justify-center rounded-md bg-red-50 text-xs font-bold text-red-700">MC</div>;
-  if (type === "bkash") return <div className="flex h-8 w-12 items-center justify-center rounded-md bg-pink-50 text-xs font-bold text-pink-700">bK</div>;
-  if (type === "nagad") return <div className="flex h-8 w-12 items-center justify-center rounded-md bg-orange-50 text-xs font-bold text-orange-700">NG</div>;
-  if (type === "rocket") return <div className="flex h-8 w-12 items-center justify-center rounded-md bg-purple-50 text-xs font-bold text-purple-700">RK</div>;
-  return <CreditCard className="h-5 w-5 text-slate-400" />;
+function statusTone(status: string | undefined | null): string {
+  const map: Record<string, string> = {
+    active: "bg-emerald-50 text-emerald-700 ring-emerald-200",
+    trialing: "bg-blue-50 text-blue-700 ring-blue-200",
+    past_due: "bg-amber-50 text-amber-700 ring-amber-200",
+    incomplete: "bg-amber-50 text-amber-700 ring-amber-200",
+    incomplete_expired: "bg-red-50 text-red-700 ring-red-200",
+    unpaid: "bg-red-50 text-red-700 ring-red-200",
+    canceled: "bg-slate-100 text-slate-600 ring-slate-200",
+    cancelled: "bg-slate-100 text-slate-600 ring-slate-200",
+  };
+  return map[status ?? ""] ?? "bg-slate-100 text-slate-600 ring-slate-200";
 }
 
-function InvoiceStatusBadge({ status }: { status?: string }) {
-  if (!status) return null;
-  const s = status.toLowerCase();
-  if (s === "paid") return <Badge className="bg-emerald-50 text-emerald-700 hover:bg-emerald-50"><CheckCircle2 className="mr-1 h-3 w-3" /> Paid</Badge>;
-  if (s === "pending") return <Badge className="bg-amber-50 text-amber-700 hover:bg-amber-50"><Clock className="mr-1 h-3 w-3" /> Pending</Badge>;
-  if (s === "failed") return <Badge className="bg-red-50 text-red-700 hover:bg-red-50"><XCircle className="mr-1 h-3 w-3" /> Failed</Badge>;
-  if (s === "refunded") return <Badge className="bg-slate-100 text-slate-600 hover:bg-slate-100"><RefreshCw className="mr-1 h-3 w-3" /> Refunded</Badge>;
-  return <Badge variant="secondary">{status}</Badge>;
+function invoiceStatusTone(status: string | undefined | null): string {
+  const s = (status ?? "").toLowerCase();
+  if (s === "paid") return "bg-emerald-50 text-emerald-700 ring-emerald-200";
+  if (s === "pending" || s === "open") return "bg-amber-50 text-amber-700 ring-amber-200";
+  if (s === "failed" || s === "void" || s === "uncollectible") return "bg-red-50 text-red-700 ring-red-200";
+  if (s === "refunded") return "bg-slate-100 text-slate-600 ring-slate-200";
+  return "bg-slate-100 text-slate-600 ring-slate-200";
+}
+
+function PageHeader({ eyebrow, title, copy }: { eyebrow: string; title: string; copy: string }) {
+  return (
+    <div className="flex flex-col gap-2">
+      <p className="text-[11px] font-semibold uppercase tracking-[.18em] text-blue-600">{eyebrow}</p>
+      <h1 className="text-[28px] font-semibold leading-tight tracking-[-0.02em] text-slate-950 sm:text-[32px]">{title}</h1>
+      <p className="max-w-2xl text-[15px] leading-6 text-slate-500">{copy}</p>
+    </div>
+  );
+}
+
+function SectionCard({
+  title,
+  description,
+  eyebrow,
+  action,
+  children,
+  className,
+  bodyClassName,
+}: {
+  title: string;
+  description?: string;
+  eyebrow?: string;
+  action?: React.ReactNode;
+  children: React.ReactNode;
+  className?: string;
+  bodyClassName?: string;
+}) {
+  return (
+    <section className={cn("rounded-2xl border border-slate-200 bg-white shadow-sm", className)}>
+      <header className="flex flex-col gap-4 border-b border-slate-100 p-6 sm:flex-row sm:items-start sm:justify-between">
+        <div className="min-w-0">
+          {eyebrow && <p className="text-[10px] font-semibold uppercase tracking-[.18em] text-blue-600">{eyebrow}</p>}
+          <h2 className="mt-1 text-[17px] font-semibold leading-snug tracking-[-0.01em] text-slate-950">{title}</h2>
+          {description && <p className="mt-1 text-sm leading-5 text-slate-500">{description}</p>}
+        </div>
+        {action && <div className="flex shrink-0 flex-wrap items-center gap-2">{action}</div>}
+      </header>
+      <div className={cn("p-6", bodyClassName)}>{children}</div>
+    </section>
+  );
+}
+
+function StatusPill({ status }: { status: string | undefined | null }) {
+  return (
+    <span className={cn("inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ring-1 ring-inset", statusTone(status))}>
+      <span className={cn("h-1.5 w-1.5 rounded-full", status === "active" ? "bg-emerald-500" : status === "trialing" ? "bg-blue-500" : status === "past_due" || status === "incomplete" ? "bg-amber-500" : status === "incomplete_expired" || status === "unpaid" ? "bg-red-500" : "bg-slate-400")} />
+      {statusLabel(status)}
+    </span>
+  );
+}
+
+function InvoiceStatusPill({ status }: { status: string | undefined | null }) {
+  const s = (status ?? "").toLowerCase();
+  const Icon = s === "paid" ? CheckCircle2 : s === "pending" || s === "open" ? Clock : s === "refunded" ? RefreshCw : XCircle;
+  return (
+    <span className={cn("inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ring-1 ring-inset", invoiceStatusTone(status))}>
+      <Icon className="h-3 w-3" />
+      {s ? s.charAt(0).toUpperCase() + s.slice(1) : "—"}
+    </span>
+  );
+}
+
+function CardBrand({ brand }: { brand?: string | null }) {
+  const b = (brand ?? "").toLowerCase();
+  if (b === "visa") {
+    return <div className="flex h-9 w-14 items-center justify-center rounded-md bg-[#1a1f71] text-[10px] font-bold tracking-wider text-white">VISA</div>;
+  }
+  if (b === "mastercard") {
+    return (
+      <div className="flex h-9 w-14 items-center justify-center gap-0.5 rounded-md bg-slate-950">
+        <span className="h-4 w-4 rounded-full bg-red-500" />
+        <span className="-ml-2 h-4 w-4 rounded-full bg-amber-400" />
+      </div>
+    );
+  }
+  if (b === "amex" || b === "american_express") {
+    return <div className="flex h-9 w-14 items-center justify-center rounded-md bg-[#006fcf] text-[10px] font-bold tracking-wider text-white">AMEX</div>;
+  }
+  return (
+    <div className="flex h-9 w-14 items-center justify-center rounded-md bg-gradient-to-br from-slate-100 to-slate-200 text-slate-500">
+      <CreditCard className="h-4 w-4" />
+    </div>
+  );
+}
+
+function MobileWalletBadge({ type }: { type: string }) {
+  const t = type.toLowerCase();
+  if (t === "bkash") {
+    return <div className="flex h-9 w-14 items-center justify-center rounded-md bg-[#e2136e] text-[10px] font-bold tracking-wider text-white">bK</div>;
+  }
+  if (t === "nagad") {
+    return <div className="flex h-9 w-14 items-center justify-center rounded-md bg-[#f26522] text-[10px] font-bold tracking-wider text-white">NG</div>;
+  }
+  if (t === "rocket") {
+    return <div className="flex h-9 w-14 items-center justify-center rounded-md bg-[#8b1d8f] text-[10px] font-bold tracking-wider text-white">RK</div>;
+  }
+  if (t === "bank" || t === "bank_transfer") {
+    return <div className="flex h-9 w-14 items-center justify-center rounded-md bg-slate-100 text-slate-600"><Banknote className="h-4 w-4" /></div>;
+  }
+  return <div className="flex h-9 w-14 items-center justify-center rounded-md bg-slate-100 text-slate-600"><CreditCard className="h-4 w-4" /></div>;
+}
+
+function SkeletonBlock({ className }: { className?: string }) {
+  return <Skeleton className={cn("bg-slate-200/70", className)} />;
+}
+
+function StatTile({ label, value, sub }: { label: string; value: React.ReactNode; sub?: React.ReactNode }) {
+  return (
+    <div className="rounded-xl border border-slate-200/80 bg-slate-50/60 px-4 py-3.5">
+      <p className="text-[11px] font-medium uppercase tracking-wider text-slate-500">{label}</p>
+      <div className="mt-1.5 text-[15px] font-semibold leading-snug text-slate-950">{value}</div>
+      {sub && <div className="mt-0.5 text-xs text-slate-500">{sub}</div>}
+    </div>
+  );
 }
 
 export default function Billing() {
@@ -104,64 +260,68 @@ export default function Billing() {
   const [bdPhone, setBdPhone] = useState("");
   const [bdReference, setBdReference] = useState("");
 
-  const subscription = subscriptionQuery.data;
-  const status = subscription?.status ?? statusQuery.data?.status ?? "none";
-  const isActive = status === "active" || status === "trialing";
+  const subscription: any = subscriptionQuery.data;
+  const status: string = subscription?.status ?? statusQuery.data?.status ?? "none";
+  const isActive = status === "active";
+  const isTrialing = status === "trialing";
   const isPastDue = status === "past_due" || status === "incomplete" || status === "incomplete_expired" || status === "unpaid";
   const isCanceled = status === "canceled" || status === "cancelled";
-  const isTrialing = status === "trialing";
   const configured = statusQuery.data?.configured ?? false;
 
-  const paymentMethods = paymentMethodsQuery.data ?? [];
-  const invoices = invoicesQuery.data ?? [];
+  const paymentMethods: any[] = paymentMethodsQuery.data ?? [];
+  const invoices: any[] = invoicesQuery.data ?? [];
   const billingInfo: any = billingInfoQuery.data ?? {};
-  const bdMethods = bdMethodsQuery.data ?? [];
-  const bdTransactions = bdTransactionsQuery.data ?? [];
-  const exchangeRate = exchangeRateQuery.data;
+  const bdMethods: any[] = bdMethodsQuery.data ?? [];
+  const bdTransactions: any[] = bdTransactionsQuery.data ?? [];
+  const exchangeRate: any = exchangeRateQuery.data;
 
   const trialRemainingDays = useMemo(() => {
-    if (!subscription?.currentPeriodEnd || !isTrialing) return null;
-    const end = new Date(subscription.currentPeriodEnd);
-    const now = new Date();
-    const diff = Math.max(0, Math.ceil((end.getTime() - now.getTime()) / (1000 * 60 * 60 * 24)));
+    if (!isTrialing) return null;
+    const end = subscription?.currentPeriodEnd ? new Date(subscription.currentPeriodEnd) : null;
+    if (!end) return null;
+    const diff = Math.max(0, Math.ceil((end.getTime() - Date.now()) / (1000 * 60 * 60 * 24)));
     return diff;
   }, [subscription?.currentPeriodEnd, isTrialing]);
 
-  const bdtApprox = useMemo(() => {
-    if (!exchangeRate?.rate) return null;
-    return PLAN_PRICE * exchangeRate.rate;
+  const bdtAmount = useMemo(() => {
+    if (exchangeRate?.rate && typeof exchangeRate.rate === "number") {
+      return Math.round(PLAN_PRICE * exchangeRate.rate);
+    }
+    return null;
   }, [exchangeRate?.rate]);
 
   const nextBillingDate = useMemo(() => {
     if (!subscription?.currentPeriodEnd) return null;
-    return new Date(subscription.currentPeriodEnd).toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
+    return formatDate(subscription.currentPeriodEnd);
   }, [subscription?.currentPeriodEnd]);
+
+  const trialProgressPct = trialRemainingDays != null ? Math.max(0, Math.min(100, (trialRemainingDays / PLAN_TRIAL_DAYS) * 100)) : 0;
 
   const handleCheckout = () => {
     checkoutMutation.mutate(undefined, {
       onSuccess: (result) => { if (result.url) window.location.href = result.url; },
-      onError: (error) => toast.error(error.message),
+      onError: (error) => toast.error(error.message || "Unable to start checkout."),
     });
   };
 
   const handlePortal = () => {
     portalMutation.mutate(undefined, {
       onSuccess: (result) => { if (result.url) window.location.href = result.url; },
-      onError: (error) => toast.error(error.message),
+      onError: (error) => toast.error(error.message || "Unable to open billing portal."),
     });
   };
 
   const handleCancel = () => {
     cancelMutation.mutate(undefined, {
-      onSuccess: () => { toast.success("Subscription will cancel at the end of the billing period."); setShowCancelDialog(false); utils.billing.subscription.invalidate(); },
-      onError: (error) => toast.error(error.message),
+      onSuccess: () => { toast.success("Subscription will end at the end of your current period."); setShowCancelDialog(false); utils.billing.subscription.invalidate(); utils.billing.status.invalidate(); },
+      onError: (error) => toast.error(error.message || "Unable to cancel subscription."),
     });
   };
 
   const handleResume = () => {
     resumeMutation.mutate(undefined, {
-      onSuccess: () => { toast.success("Subscription resumed."); setShowCancelDialog(false); utils.billing.subscription.invalidate(); },
-      onError: (error) => toast.error(error.message),
+      onSuccess: () => { toast.success("Subscription resumed."); utils.billing.subscription.invalidate(); utils.billing.status.invalidate(); },
+      onError: (error) => toast.error(error.message || "Unable to resume subscription."),
     });
   };
 
@@ -169,7 +329,10 @@ export default function Billing() {
     e.preventDefault();
     const form = e.currentTarget;
     const fd = new FormData(form);
-    const get = (k: string) => (fd.get(k) as string | null) || undefined;
+    const get = (k: string) => {
+      const v = (fd.get(k) as string | null) ?? "";
+      return v.trim() ? v.trim() : undefined;
+    };
     updateBillingMutation.mutate(
       {
         fullName: get("fullName"),
@@ -182,27 +345,26 @@ export default function Billing() {
         taxId: get("taxId"),
       },
       {
-        onSuccess: () => { toast.success("Billing information updated."); setShowBillingDialog(false); utils.billing.billingInformation.invalidate(); },
-        onError: (error) => toast.error(error.message),
+        onSuccess: () => { toast.success("Billing information saved."); setShowBillingDialog(false); utils.billing.billingInformation.invalidate(); },
+        onError: (error) => toast.error(error.message || "Unable to save billing information."),
       }
     );
   };
 
   const handleCreateBdPayment = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    const form = e.currentTarget;
-    const formData = new FormData(form);
+    const amount = bdtAmount ?? PLAN_PRICE;
     createBdMutation.mutate(
       {
-        amount: PLAN_PRICE,
+        amount,
         method: bdMethod,
-        phoneNumber: bdPhone || undefined,
-        reference: bdReference || undefined,
+        phoneNumber: bdPhone.trim() || undefined,
+        reference: bdReference.trim() || undefined,
       },
       {
         onSuccess: (result) => {
           if (result.success) {
-            toast.success("Payment initiated. Please complete the payment on your device.");
+            toast.success("Payment initiated. Complete the transaction on your device.");
             setBdMethod("");
             setBdPhone("");
             setBdReference("");
@@ -212,393 +374,622 @@ export default function Billing() {
             toast.error(result.message || "Payment initiation failed.");
           }
         },
-        onError: (error) => toast.error(error.message),
+        onError: (error) => toast.error(error.message || "Unable to initiate payment."),
       }
     );
   };
 
+  const selectedBdMethod = bdMethods.find((m: any) => m.id === bdMethod);
+  const requiresPhone = selectedBdMethod?.requiresPhone === true;
+
   return (
-    <>
-      <PageIntro eyebrow="Billing" title="Billing & subscription." copy="Manage your DealFlow Pro subscription, payment methods, and billing details." />
-      {isPastDue && (
-        <div className="mt-6 rounded-2xl border border-red-200 bg-red-50 p-5 shadow-sm">
-          <div className="flex items-start gap-4">
-            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-red-600" />
-            <div className="flex-1">
-              <h3 className="font-semibold text-red-900">Payment failed</h3>
-              <p className="mt-1 text-sm leading-6 text-red-700">Your latest payment could not be processed. Please update your payment method to keep your DealFlow Pro subscription active.</p>
-              <div className="mt-3 flex flex-wrap gap-2">
-                <Button onClick={handlePortal} disabled={portalMutation.isPending} className="rounded-full bg-red-600 hover:bg-red-700">{portalMutation.isPending ? "Opening…" : "Update payment method"}</Button>
-                <Button onClick={() => window.location.reload()} variant="outline" className="rounded-full"><RefreshCw className="mr-2 h-4 w-4" /> Retry payment</Button>
+    <TooltipProvider delayDuration={150}>
+      <div className="mx-auto flex max-w-6xl flex-col gap-6 pb-12">
+        <PageHeader
+          eyebrow="Billing"
+          title="Subscription & billing"
+          copy="Manage your DealFlow Pro plan, payment methods, and billing details in one place."
+        />
+
+        {isPastDue && (
+          <div className="overflow-hidden rounded-2xl border border-red-200 bg-red-50/80 shadow-sm">
+            <div className="flex flex-col gap-4 p-5 sm:flex-row sm:items-start sm:gap-5 sm:p-6">
+              <div className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-red-100 text-red-600">
+                <TriangleAlert className="h-5 w-5" />
+              </div>
+              <div className="flex-1">
+                <h3 className="text-[15px] font-semibold text-red-900">Payment failed</h3>
+                <p className="mt-1 text-sm leading-5 text-red-700">Your most recent payment could not be processed. Update your payment method to keep your DealFlow Pro subscription active.</p>
+                <div className="mt-4 flex flex-wrap gap-2">
+                  <Button onClick={handlePortal} disabled={portalMutation.isPending} className="rounded-full bg-red-600 px-5 text-white hover:bg-red-700">
+                    {portalMutation.isPending ? "Opening…" : "Update payment method"}
+                  </Button>
+                  <Button onClick={() => window.location.reload()} variant="outline" className="rounded-full border-red-200 bg-white text-red-700 hover:bg-red-50">
+                    <RefreshCw className="mr-2 h-4 w-4" /> Retry payment
+                  </Button>
+                </div>
               </div>
             </div>
           </div>
-        </div>
-      )}
-      <div className="mt-8 grid gap-6 lg:grid-cols-2">
-        <Card className="lg:col-span-2">
-          <CardHeader>
-            <div className="flex items-start justify-between">
-              <div>
-                <CardTitle className="text-base font-semibold text-blue-600">DealFlow Pro</CardTitle>
-                <p className="mt-2 text-3xl font-semibold tracking-tight">
-                  {PLAN_CURRENCY}${PLAN_PRICE} <span className="text-sm font-normal text-slate-500">/ month</span>
-                </p>
-              </div>
-              <StatusBadge status={status} />
-            </div>
-          </CardHeader>
-          <CardContent>
-            <div className="grid gap-4 sm:grid-cols-3">
-              <div>
-                <p className="text-xs text-slate-500">Plan</p>
-                <p className="mt-1 text-sm font-medium">DealFlow Pro</p>
-              </div>
-              {nextBillingDate && (
-                <div>
-                  <p className="text-xs text-slate-500">Next billing date</p>
-                  <p className="mt-1 text-sm font-medium">{nextBillingDate}</p>
-                </div>
-              )}
-              {trialRemainingDays !== null && (
-                <div>
-                  <p className="text-xs text-slate-500">Trial remaining</p>
-                  <div className="mt-1 flex items-center gap-2">
-                    <Progress value={Math.max(0, Math.min(100, (trialRemainingDays / 7) * 100))} className="h-1.5 w-24" />
-                    <span className="text-sm font-medium">{trialRemainingDays} days</span>
-                  </div>
-                </div>
-              )}
-              {bdtApprox && (
-                <div>
-                  <p className="text-xs text-slate-500">Approximate BDT equivalent</p>
-                  <p className="mt-1 text-sm font-medium">৳{bdtApprox.toLocaleString("en-BD", { maximumFractionDigits: 0 })} / month</p>
-                  <p className="mt-0.5 text-xs text-slate-400">Estimated based on current exchange rate</p>
-                </div>
-              )}
-            </div>
-          </CardContent>
-          <CardFooter className="flex flex-wrap gap-2 border-t border-slate-100">
-            {!isActive && !isCanceled && (
-              <Button onClick={handleCheckout} disabled={checkoutMutation.isPending || statusQuery.isLoading || !configured} className="rounded-full bg-blue-600">
-                {checkoutMutation.isPending ? "Opening…" : "Start Pro trial"} <ArrowRight className="ml-2 h-4 w-4" />
-              </Button>
-            )}
-            {isActive && (
-              <Button onClick={handlePortal} disabled={portalMutation.isPending} className="rounded-full bg-slate-950">
-                {portalMutation.isPending ? "Opening…" : "Manage billing"} <ArrowRight className="ml-2 h-4 w-4" />
-              </Button>
-            )}
-            {isCanceled && (
-              <Button onClick={handleCheckout} disabled={checkoutMutation.isPending || !configured} className="rounded-full bg-blue-600">
-                {checkoutMutation.isPending ? "Opening…" : "Resubscribe"} <ArrowRight className="ml-2 h-4 w-4" />
-              </Button>
-            )}
-            {isActive && !isTrialing && (
-              <AlertDialog open={showCancelDialog} onOpenChange={setShowCancelDialog}>
-                <AlertDialogTrigger asChild>
-                  <Button variant="outline" className="rounded-full">Cancel subscription</Button>
-                </AlertDialogTrigger>
-                <AlertDialogContent>
-                  <AlertDialogHeader>
-                    <AlertDialogTitle>Cancel subscription?</AlertDialogTitle>
-                    <AlertDialogDescription>Your DealFlow Pro access will continue until the end of your current billing period. You can resume before then.</AlertDialogDescription>
-                  </AlertDialogHeader>
-                  <AlertDialogFooter>
-                    <AlertDialogCancel>Keep subscription</AlertDialogCancel>
-                    <AlertDialogAction onClick={handleCancel} className="bg-red-600 hover:bg-red-700">Cancel subscription</AlertDialogAction>
-                  </AlertDialogFooter>
-                </AlertDialogContent>
-              </AlertDialog>
-            )}
-            {isCanceled && subscription?.cancelAtPeriodEnd && (
-              <Button onClick={handleResume} disabled={resumeMutation.isPending} className="rounded-full bg-blue-600">
-                {resumeMutation.isPending ? "Resuming…" : "Resume subscription"} <RefreshCw className="ml-2 h-4 w-4" />
-              </Button>
-            )}
-          </CardFooter>
-        </Card>
+        )}
 
-        <Card>
-          <CardHeader>
-            <SectionHeader eyebrow="Payment method" title="Payment method" description="Manage how you pay for your subscription." />
-          </CardHeader>
-          <CardContent>
-            {paymentMethodsQuery.isLoading ? (
-              <div className="space-y-3">
-                <Skeleton className="h-12 w-full" />
-                <Skeleton className="h-10 w-32" />
-              </div>
-            ) : paymentMethods.length === 0 ? (
-              <div className="flex flex-col items-center justify-center py-6 text-center">
-                <CreditCard className="h-8 w-8 text-slate-300" />
-                <p className="mt-3 text-sm text-slate-500">No payment methods on file.</p>
-                <p className="text-xs text-slate-400">Complete checkout to add a payment method.</p>
-              </div>
-            ) : (
-              <div className="space-y-3">
-                {paymentMethods.map((pm) => (
-                  <div key={pm.id} className="flex items-center justify-between rounded-xl border border-slate-100 p-3">
-                    <div className="flex items-center gap-3">
-                      <PaymentMethodIcon type={pm.type ?? undefined} brand={pm.brand ?? undefined} />
-                      <div>
-                        <p className="text-sm font-medium capitalize">{pm.brand || pm.type || "Card"} {pm.last4 ? `••${pm.last4}` : ""}</p>
-                        <p className="text-xs text-slate-500">{pm.provider} {pm.expMonth && pm.expYear ? `· Expires ${pm.expMonth}/${pm.expYear}` : ""}</p>
-                      </div>
-                    </div>
-                    {pm.isDefault && <Badge variant="secondary" className="text-xs">Default</Badge>}
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+          <SectionCard
+            className="lg:col-span-2"
+            eyebrow="Current plan"
+            title="DealFlow Pro"
+            description="Full access to the opportunity feed, AI matching, and daily digest."
+            action={<StatusPill status={status} />}
+          >
+            <div className="flex flex-col gap-6">
+              <div className="flex flex-wrap items-baseline gap-3">
+                <div className="flex items-baseline gap-1.5">
+                  <span className="text-[40px] font-semibold leading-none tracking-[-0.03em] text-slate-950">${PLAN_PRICE}</span>
+                  <span className="text-sm font-medium text-slate-500">/ month</span>
+                </div>
+                {bdtAmount && (
+                  <div className="inline-flex items-center gap-1.5 rounded-full bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-600 ring-1 ring-inset ring-slate-200">
+                    <span className="text-slate-400">≈</span>
+                    <span>৳{bdtAmount.toLocaleString("en-IN")} / month</span>
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <button type="button" className="text-slate-400 transition-colors hover:text-slate-600" aria-label="Exchange rate info">
+                          <Info className="h-3.5 w-3.5" />
+                        </button>
+                      </TooltipTrigger>
+                      <TooltipContent side="top" className="max-w-xs text-xs">
+                        Estimated based on the current exchange rate. The amount charged by your local payment provider may differ slightly.
+                      </TooltipContent>
+                    </Tooltip>
                   </div>
-                ))}
-              </div>
-            )}
-          </CardContent>
-          <CardFooter className="border-t border-slate-100">
-            <Button onClick={handlePortal} disabled={portalMutation.isPending} variant="outline" className="rounded-full">
-              {portalMutation.isPending ? "Opening…" : "Update payment method"} <ArrowRight className="ml-2 h-4 w-4" />
-            </Button>
-          </CardFooter>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <SectionHeader eyebrow="Pay from Bangladesh" title="Pay from Bangladesh" description="Pay locally using supported Bangladeshi payment methods." action={exchangeRateQuery.isLoading ? <Skeleton className="h-8 w-32" /> : bdtApprox ? <Badge variant="secondary">৳{bdtApprox.toLocaleString("en-BD", { maximumFractionDigits: 0 })}</Badge> : <Badge variant="secondary">Rate unavailable</Badge>} />
-          </CardHeader>
-          <CardContent>
-            {!configured && (
-              <div className="mb-4 rounded-xl bg-amber-50 p-3 text-sm text-amber-700">Stripe is not configured. International checkout is unavailable.</div>
-            )}
-            <form onSubmit={handleCreateBdPayment} className="space-y-4">
-              <div>
-                <Label className="text-sm font-medium">Payment method</Label>
-                <Select value={bdMethod} onValueChange={setBdMethod} required>
-                  <SelectTrigger className="mt-2">
-                    <SelectValue placeholder="Select a method" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {bdMethods.map((m) => (
-                      <SelectItem key={m.id} value={m.id}>{m.name}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                {bdMethod && (
-                  <p className="mt-1 text-xs text-slate-500">{bdMethods.find(m => m.id === bdMethod)?.description}</p>
                 )}
               </div>
-              {bdMethod && bdMethods.find(m => m.id === bdMethod)?.requiresPhone && (
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <StatTile
+                  label="Billing cycle"
+                  value={isTrialing ? "Trial period" : isActive ? "Monthly" : "—"}
+                  sub={isTrialing ? "Renews automatically after trial" : isActive ? "Renews every month" : "Subscribe to start"}
+                />
+                <StatTile
+                  label="Next charge"
+                  value={nextBillingDate ?? "—"}
+                  sub={isCanceled ? "No further charges scheduled" : nextBillingDate ? "Auto-charged to your card" : "—"}
+                />
+                {isTrialing && trialRemainingDays != null && (
+                  <div className="rounded-xl border border-blue-200 bg-blue-50/60 p-3.5 sm:col-span-2">
+                    <div className="flex items-center justify-between gap-3">
+                      <div>
+                        <p className="text-[11px] font-medium uppercase tracking-wider text-blue-700">Trial</p>
+                        <p className="mt-1 text-[15px] font-semibold text-blue-900">{trialRemainingDays} {trialRemainingDays === 1 ? "day" : "days"} remaining</p>
+                      </div>
+                      <div className="text-right text-xs font-medium text-blue-700">{Math.round(trialProgressPct)}%</div>
+                    </div>
+                    <Progress value={trialProgressPct} className="mt-2.5 h-1.5 bg-blue-100" />
+                  </div>
+                )}
+                {subscription?.cancelAtPeriodEnd && (
+                  <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-3.5 sm:col-span-2">
+                    <div className="flex items-start gap-3">
+                      <Clock className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+                      <div>
+                        <p className="text-sm font-semibold text-amber-900">Cancellation scheduled</p>
+                        <p className="mt-0.5 text-xs text-amber-700">Your access continues until {nextBillingDate ?? "the end of the current period"}. You can resume before then.</p>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <Separator className="bg-slate-100" />
+
+              <div className="flex flex-wrap items-center gap-2">
+                {!isActive && !isCanceled && (
+                  <Button onClick={handleCheckout} disabled={checkoutMutation.isPending || statusQuery.isLoading || !configured} className="rounded-full bg-slate-950 px-5 text-white hover:bg-blue-600">
+                    {checkoutMutation.isPending ? "Opening checkout…" : "Start Pro trial"}
+                    <ArrowRight className="ml-2 h-4 w-4" />
+                  </Button>
+                )}
+                {isActive && (
+                  <Button onClick={handlePortal} disabled={portalMutation.isPending} className="rounded-full bg-slate-950 px-5 text-white hover:bg-slate-800">
+                    {portalMutation.isPending ? "Opening…" : "Manage subscription"}
+                    <ArrowRight className="ml-2 h-4 w-4" />
+                  </Button>
+                )}
+                {isCanceled && (
+                  <Button onClick={handleCheckout} disabled={checkoutMutation.isPending || !configured} className="rounded-full bg-blue-600 px-5 text-white hover:bg-blue-700">
+                    {checkoutMutation.isPending ? "Opening…" : "Resubscribe to Pro"}
+                    <ArrowRight className="ml-2 h-4 w-4" />
+                  </Button>
+                )}
+                {isActive && !isTrialing && !isCanceled && (
+                  <AlertDialog open={showCancelDialog} onOpenChange={setShowCancelDialog}>
+                    <AlertDialogTrigger asChild>
+                      <Button variant="outline" className="rounded-full border-slate-200 text-slate-700 hover:bg-slate-50">Cancel subscription</Button>
+                    </AlertDialogTrigger>
+                    <AlertDialogContent className="rounded-2xl sm:max-w-md">
+                      <AlertDialogHeader>
+                        <AlertDialogTitle className="text-[18px]">Cancel DealFlow Pro?</AlertDialogTitle>
+                        <AlertDialogDescription className="text-sm leading-5 text-slate-500">
+                          Your access will continue until the end of your current billing period ({nextBillingDate ?? "—"}). You can resume before then to keep your subscription active.
+                        </AlertDialogDescription>
+                      </AlertDialogHeader>
+                      <AlertDialogFooter className="gap-2 sm:gap-2">
+                        <AlertDialogCancel className="rounded-full">Keep subscription</AlertDialogCancel>
+                        <AlertDialogAction onClick={handleCancel} className="rounded-full bg-red-600 hover:bg-red-700">
+                          {cancelMutation.isPending ? "Cancelling…" : "Cancel subscription"}
+                        </AlertDialogAction>
+                      </AlertDialogFooter>
+                    </AlertDialogContent>
+                  </AlertDialog>
+                )}
+                {isCanceled && subscription?.cancelAtPeriodEnd && (
+                  <Button onClick={handleResume} disabled={resumeMutation.isPending} className="rounded-full bg-blue-600 px-5 text-white hover:bg-blue-700">
+                    {resumeMutation.isPending ? "Resuming…" : "Resume subscription"}
+                    <RefreshCw className="ml-2 h-4 w-4" />
+                  </Button>
+                )}
+                {!configured && (
+                  <p className="text-xs text-slate-500">Stripe is not configured in this environment. Set STRIPE_SECRET_KEY and STRIPE_PRICE_ID_PRO to enable checkout.</p>
+                )}
+              </div>
+            </div>
+          </SectionCard>
+
+          <SectionCard
+            eyebrow="Plan summary"
+            title="What's included"
+            description="Every paid plan ships with the full feature set."
+          >
+            <ul className="space-y-3">
+              {[
+                { icon: Sparkles, text: "AI-ranked opportunity feed" },
+                { icon: Globe, text: "Public-source monitoring" },
+                { icon: Mail, text: "Daily email digest" },
+                { icon: Settings2, text: "Tunable match preferences" },
+                { icon: ShieldCheck, text: "Secure Stripe checkout" },
+              ].map((item) => (
+                <li key={item.text} className="flex items-start gap-3 text-sm">
+                  <span className="mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded-md bg-blue-50 text-blue-600">
+                    <item.icon className="h-3.5 w-3.5" />
+                  </span>
+                  <span className="text-slate-700">{item.text}</span>
+                </li>
+              ))}
+            </ul>
+            <div className="mt-5 rounded-xl border border-slate-200/80 bg-slate-50/60 p-3.5">
+              <div className="flex items-center justify-between text-sm">
+                <span className="text-slate-600">Due today</span>
+                <span className="font-semibold text-slate-950">
+                  {isActive || isTrialing ? `${PLAN_CURRENCY}$0.00` : `${PLAN_CURRENCY}$${PLAN_PRICE}.00`}
+                </span>
+              </div>
+              {isTrialing && (
+                <p className="mt-1 text-xs text-slate-500">You're on a free {PLAN_TRIAL_DAYS}-day trial. We'll only charge after the trial ends.</p>
+              )}
+            </div>
+          </SectionCard>
+        </div>
+
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+          <SectionCard
+            eyebrow="Payment method"
+            title="Saved payment methods"
+            description="Manage the cards and accounts used to pay for DealFlow Pro."
+            action={
+              <Button onClick={handlePortal} disabled={portalMutation.isPending} variant="outline" className="rounded-full border-slate-200 text-slate-700 hover:bg-slate-50">
+                {portalMutation.isPending ? "Opening…" : "Manage in Stripe"}
+                <ExternalLink className="ml-1.5 h-3.5 w-3.5" />
+              </Button>
+            }
+          >
+            {paymentMethodsQuery.isLoading ? (
+              <div className="space-y-3">
+                <SkeletonBlock className="h-16 w-full rounded-xl" />
+                <SkeletonBlock className="h-16 w-full rounded-xl" />
+              </div>
+            ) : paymentMethods.length === 0 ? (
+              <EmptyState
+                icon={<Wallet className="h-6 w-6" />}
+                title="No payment method on file"
+                description="Add a card during checkout to start your Pro subscription. Your card details are stored securely by Stripe — never on our servers."
+                action={
+                  <Button onClick={handlePortal} disabled={portalMutation.isPending} className="rounded-full bg-slate-950 px-4 text-white hover:bg-slate-800">
+                    Add payment method
+                    <ArrowRight className="ml-2 h-4 w-4" />
+                  </Button>
+                }
+              />
+            ) : (
+              <ul className="divide-y divide-slate-100">
+                {paymentMethods.map((pm: any, idx: number) => (
+                  <li key={pm.id ?? idx} className="flex items-center gap-4 py-3.5 first:pt-0 last:pb-0">
+                    {pm.type === "card" ? <CardBrand brand={pm.brand} /> : <MobileWalletBadge type={pm.type} />}
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <p className="truncate text-sm font-semibold text-slate-950">
+                          {pm.type === "card"
+                            ? `${pm.brand ? pm.brand.charAt(0).toUpperCase() + pm.brand.slice(1) : "Card"} ${pm.last4 ? `•••• ${pm.last4}` : ""}`
+                            : pm.type
+                              ? pm.type.charAt(0).toUpperCase() + pm.type.slice(1)
+                              : "Payment method"}
+                        </p>
+                        {pm.isDefault && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-slate-600">
+                            Default
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-0.5 text-xs text-slate-500">
+                        {pm.provider === "stripe" ? "Stripe" : pm.provider}
+                        {pm.expMonth && pm.expYear ? ` · Expires ${String(pm.expMonth).padStart(2, "0")}/${pm.expYear}` : ""}
+                      </p>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </SectionCard>
+
+          <SectionCard
+            eyebrow="Pay from Bangladesh"
+            title="Local payment methods"
+            description="Pay with bKash, Nagad, Rocket, or bank transfer. Powered by a local gateway once configured."
+            action={
+              bdtAmount ? (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-200">
+                  ৳{bdtAmount.toLocaleString("en-IN")}
+                </span>
+              ) : exchangeRateQuery.isLoading ? (
+                <SkeletonBlock className="h-6 w-20 rounded-full" />
+              ) : (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-500 ring-1 ring-inset ring-slate-200">
+                  Rate unavailable
+                </span>
+              )
+            }
+          >
+            <form onSubmit={handleCreateBdPayment} className="space-y-4">
+              <div>
+                <Label htmlFor="bd-method" className="text-sm font-medium text-slate-700">Payment method</Label>
+                <div className="mt-2">
+                  <Select value={bdMethod} onValueChange={setBdMethod}>
+                    <SelectTrigger id="bd-method" className="h-11 rounded-xl">
+                      <SelectValue placeholder="Choose a method" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {bdMethods.length === 0 ? (
+                        <div className="px-2 py-3 text-sm text-slate-500">Loading…</div>
+                      ) : (
+                        bdMethods.map((m: any) => (
+                          <SelectItem key={m.id} value={m.id} className="py-2.5">
+                            <div className="flex flex-col gap-0.5">
+                              <span className="font-medium">{m.name}</span>
+                              <span className="text-xs text-slate-500">{m.description}</span>
+                            </div>
+                          </SelectItem>
+                        ))
+                      )}
+                    </SelectContent>
+                  </Select>
+                </div>
+                {selectedBdMethod && (
+                  <p className="mt-2 text-xs text-slate-500">{selectedBdMethod.description}</p>
+                )}
+              </div>
+
+              {requiresPhone && (
                 <div>
-                  <Label className="text-sm font-medium">Mobile number</Label>
-                  <Input className="mt-2" placeholder="01XXXXXXXXX" value={bdPhone} onChange={(e) => setBdPhone(e.target.value)} required />
-                  <p className="mt-1 text-xs text-slate-400">Enter your Bangladeshi mobile number.</p>
+                  <Label htmlFor="bd-phone" className="text-sm font-medium text-slate-700">Mobile number</Label>
+                  <Input
+                    id="bd-phone"
+                    type="tel"
+                    inputMode="numeric"
+                    placeholder="01XXXXXXXXX"
+                    value={bdPhone}
+                    onChange={(e) => setBdPhone(e.target.value)}
+                    className="mt-2 h-11 rounded-xl"
+                    required
+                  />
+                  <p className="mt-1.5 text-xs text-slate-500">Enter your Bangladeshi mobile number. We never store this on our servers.</p>
                 </div>
               )}
+
               <div>
-                <Label className="text-sm font-medium">Reference (optional)</Label>
-                <Input className="mt-2" placeholder="Transaction reference" value={bdReference} onChange={(e) => setBdReference(e.target.value)} />
+                <Label htmlFor="bd-reference" className="text-sm font-medium text-slate-700">
+                  Reference <span className="text-slate-400">(optional)</span>
+                </Label>
+                <Input
+                  id="bd-reference"
+                  placeholder="e.g. transaction note"
+                  value={bdReference}
+                  onChange={(e) => setBdReference(e.target.value)}
+                  className="mt-2 h-11 rounded-xl"
+                />
               </div>
-                  <Button type="submit" disabled={createBdMutation.isPending || !bdMethod} className="w-full rounded-full bg-blue-600">
-                    {createBdMutation.isPending ? "Processing…" : `Pay ৳${bdtApprox ? bdtApprox.toLocaleString("en-BD", { maximumFractionDigits: 0 }) : "XX,XXX"} with ${bdMethods.find(m => m.id === bdMethod)?.name ?? "selected method"}`}
-                  </Button>
-                  <p className="text-xs text-slate-400">Bangladesh payment gateway is not yet configured. This action will return an error until a gateway is connected.</p>
-                </form>
-                {bdTransactions.length > 0 && (
-                  <div className="mt-6">
-                    <h4 className="text-sm font-medium">Recent Bangladesh transactions</h4>
-                    <div className="mt-3 space-y-2">
-                      {bdTransactions.slice(0, 5).map((tx: any) => (
-                    <div key={tx.id} className="flex items-center justify-between rounded-lg border border-slate-100 p-3 text-sm">
-                      <div>
-                        <p className="font-medium capitalize">{tx.method} · {tx.currency} {tx.amount.toLocaleString()}</p>
-                        <p className="text-xs text-slate-500">{new Date(tx.createdAt).toLocaleString()}</p>
-                      </div>
-                      <InvoiceStatusBadge status={tx.status} />
-                    </div>
-                  ))}
+
+              <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3.5">
+                <div className="flex items-start gap-3">
+                  <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+                  <div className="text-xs leading-5 text-amber-800">
+                    <p className="font-semibold text-amber-900">Gateway not yet connected</p>
+                    <p className="mt-0.5">Local Bangladesh payments are wired to a pluggable gateway. The amount above is an estimate; the final charge comes from the payment provider.</p>
+                  </div>
                 </div>
               </div>
-            )}
-          </CardContent>
-        </Card>
 
-        <Card className="lg:col-span-2">
-          <CardHeader>
-            <SectionHeader eyebrow="Billing history" title="Billing history" description="View your invoices and payment receipts." />
-          </CardHeader>
-          <CardContent>
-            {invoicesQuery.isLoading ? (
-              <div className="space-y-3">
-                <Skeleton className="h-10 w-full" />
-                <Skeleton className="h-10 w-full" />
-                <Skeleton className="h-10 w-full" />
+              <Button type="submit" disabled={createBdMutation.isPending || !bdMethod} className="h-11 w-full rounded-full bg-blue-600 text-white hover:bg-blue-700">
+                {createBdMutation.isPending ? (
+                  "Processing…"
+                ) : (
+                  <span className="inline-flex items-center gap-2">
+                    {bdtAmount ? (
+                      <span>Pay ৳{bdtAmount.toLocaleString("en-IN")} with {selectedBdMethod?.name ?? "selected method"}</span>
+                    ) : (
+                      <span>Continue with {selectedBdMethod?.name ?? "selected method"}</span>
+                    )}
+                    <ChevronRight className="h-4 w-4" />
+                  </span>
+                )}
+              </Button>
+            </form>
+
+            {bdTransactions.length > 0 && (
+              <div className="mt-6 border-t border-slate-100 pt-5">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Recent transactions</p>
+                <ul className="mt-3 space-y-2">
+                  {bdTransactions.slice(0, 5).map((tx: any) => (
+                    <li key={tx.id} className="flex items-center justify-between gap-3 rounded-xl border border-slate-100 bg-slate-50/50 px-3.5 py-2.5 text-sm">
+                      <div className="min-w-0">
+                        <p className="truncate font-medium capitalize text-slate-900">{tx.method} · {formatMoney(Number(tx.amount), tx.currency || "BDT")}</p>
+                        <p className="text-xs text-slate-500">{formatDateTime(tx.createdAt)}</p>
+                      </div>
+                      <InvoiceStatusPill status={tx.status} />
+                    </li>
+                  ))}
+                </ul>
               </div>
-            ) : invoices.length === 0 ? (
-              <div className="flex flex-col items-center justify-center py-10 text-center">
-                <FileText className="h-8 w-8 text-slate-300" />
-                <p className="mt-3 text-sm text-slate-500">No invoices yet.</p>
-              </div>
-            ) : (
+            )}
+          </SectionCard>
+        </div>
+
+        <SectionCard
+          eyebrow="Billing history"
+          title="Invoices & receipts"
+          description="All your past charges, in one place. Open any invoice in your provider's dashboard."
+          action={
+            invoices.length > 0 ? (
+              <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-600">
+                {invoices.length} {invoices.length === 1 ? "invoice" : "invoices"}
+              </span>
+            ) : null
+          }
+          bodyClassName="p-0"
+        >
+          {invoicesQuery.isLoading ? (
+            <div className="space-y-2 p-6">
+              <SkeletonBlock className="h-12 w-full rounded-xl" />
+              <SkeletonBlock className="h-12 w-full rounded-xl" />
+              <SkeletonBlock className="h-12 w-full rounded-xl" />
+            </div>
+          ) : invoices.length === 0 ? (
+            <EmptyState
+              icon={<FileText className="h-6 w-6" />}
+              title="No invoices yet"
+              description="Once your first payment is processed, invoices will appear here for download."
+              className="m-6"
+            />
+          ) : (
+            <div className="overflow-x-auto">
               <Table>
                 <TableHeader>
-                  <TableRow>
-                    <TableHead>Date</TableHead>
-                    <TableHead>Description</TableHead>
-                    <TableHead>Plan</TableHead>
-                    <TableHead>Amount</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead className="text-right">Invoice</TableHead>
+                  <TableRow className="hover:bg-transparent">
+                    <TableHead className="h-11 px-6 text-[11px] font-semibold uppercase tracking-wider text-slate-500">Date</TableHead>
+                    <TableHead className="h-11 text-[11px] font-semibold uppercase tracking-wider text-slate-500">Description</TableHead>
+                    <TableHead className="h-11 text-[11px] font-semibold uppercase tracking-wider text-slate-500">Plan</TableHead>
+                    <TableHead className="h-11 text-right text-[11px] font-semibold uppercase tracking-wider text-slate-500">Amount</TableHead>
+                    <TableHead className="h-11 text-[11px] font-semibold uppercase tracking-wider text-slate-500">Status</TableHead>
+                    <TableHead className="h-11 w-16 px-6 text-right text-[11px] font-semibold uppercase tracking-wider text-slate-500">Receipt</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {invoices.map((inv: any) => (
-                    <TableRow key={inv.id}>
-                      <TableCell className="whitespace-nowrap">{new Date(inv.createdAt).toLocaleDateString()}</TableCell>
-                      <TableCell className="max-w-xs truncate">{inv.description || "DealFlow Pro subscription"}</TableCell>
-                      <TableCell className="capitalize">{inv.plan}</TableCell>
-                      <TableCell>{inv.currency} {inv.amount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</TableCell>
-                      <TableCell><InvoiceStatusBadge status={inv.status} /></TableCell>
-                      <TableCell className="text-right">
+                    <TableRow key={inv.id} className="hover:bg-slate-50/60">
+                      <TableCell className="whitespace-nowrap px-6 py-3.5 text-sm text-slate-700">
+                        {formatDate(inv.createdAt)}
+                      </TableCell>
+                      <TableCell className="max-w-[280px] truncate py-3.5 text-sm font-medium text-slate-900">
+                        {inv.description || "DealFlow Pro subscription"}
+                      </TableCell>
+                      <TableCell className="py-3.5">
+                        <span className="inline-flex items-center rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium capitalize text-slate-700">
+                          {inv.plan || "Pro"}
+                        </span>
+                      </TableCell>
+                      <TableCell className="py-3.5 text-right text-sm font-semibold tabular-nums text-slate-950">
+                        {formatMoney(Number(inv.amount ?? 0), inv.currency || "USD")}
+                      </TableCell>
+                      <TableCell className="py-3.5">
+                        <InvoiceStatusPill status={inv.status} />
+                      </TableCell>
+                      <TableCell className="px-6 py-3.5 text-right">
                         {inv.providerInvoiceId ? (
-                          <Button variant="ghost" size="sm" className="h-8 rounded-full" onClick={() => window.open(`https://dashboard.stripe.com/invoices/${inv.providerInvoiceId}`, "_blank")}>
-                            <ExternalLink className="h-4 w-4" />
-                          </Button>
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <a
+                                href={`https://dashboard.stripe.com/invoices/${inv.providerInvoiceId}`}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex h-8 w-8 items-center justify-center rounded-md text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900"
+                                aria-label="Open invoice in Stripe"
+                              >
+                                <ExternalLink className="h-4 w-4" />
+                              </a>
+                            </TooltipTrigger>
+                            <TooltipContent>Open in Stripe</TooltipContent>
+                          </Tooltip>
                         ) : (
-                          <span className="text-xs text-slate-400">—</span>
+                          <span className="text-slate-300">—</span>
                         )}
                       </TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
               </Table>
-            )}
-          </CardContent>
-        </Card>
+            </div>
+          )}
+        </SectionCard>
 
-        <Card>
-          <CardHeader>
-            <SectionHeader eyebrow="Billing information" title="Billing information" description="Your billing address and tax details." action={
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+          <SectionCard
+            className="lg:col-span-2"
+            eyebrow="Billing information"
+            title="Billing details"
+            description="We use this information on invoices and tax documents."
+            action={
               <Dialog open={showBillingDialog} onOpenChange={setShowBillingDialog}>
                 <DialogTrigger asChild>
-                  <Button variant="outline" size="sm" className="rounded-full">Edit</Button>
+                  <Button variant="outline" size="sm" className="h-9 rounded-full border-slate-200 px-4 text-slate-700 hover:bg-slate-50">
+                    <Pencil className="mr-1.5 h-3.5 w-3.5" /> Edit
+                  </Button>
                 </DialogTrigger>
-                <DialogContent className="max-w-lg">
-                  <DialogHeader>
-                    <DialogTitle>Edit billing information</DialogTitle>
-                    <DialogDescription>Update your billing address and tax ID. This information is used for invoicing.</DialogDescription>
+                <DialogContent className="max-w-xl rounded-2xl p-0">
+                  <DialogHeader className="border-b border-slate-100 px-6 py-5">
+                    <DialogTitle className="text-[18px]">Edit billing information</DialogTitle>
+                    <DialogDescription className="text-sm">
+                      Update your billing address and tax ID. Saved details are used on future invoices.
+                    </DialogDescription>
                   </DialogHeader>
-                  <form onSubmit={handleUpdateBilling} className="space-y-4">
-                    <div className="grid gap-4 sm:grid-cols-2">
+                  <form onSubmit={handleUpdateBilling} className="space-y-4 px-6 py-5">
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                       <div>
-                        <Label className="text-sm font-medium">Full name</Label>
-                        <Input className="mt-2" name="fullName" defaultValue={String(billingInfo?.fullName ?? "")} />
+                        <Label htmlFor="fullName" className="text-sm font-medium text-slate-700">Full name</Label>
+                        <Input id="fullName" name="fullName" defaultValue={String(billingInfo?.fullName ?? "")} className="mt-1.5 h-10 rounded-lg" />
                       </div>
                       <div>
-                        <Label className="text-sm font-medium">Email</Label>
-                        <Input className="mt-2" type="email" name="email" defaultValue={String(billingInfo?.email ?? user?.email ?? "")} />
-                      </div>
-                    </div>
-                    <div>
-                      <Label className="text-sm font-medium">Company name</Label>
-                      <Input className="mt-2" name="companyName" defaultValue={String(billingInfo?.companyName ?? "")} />
-                    </div>
-                    <div>
-                      <Label className="text-sm font-medium">Country</Label>
-                      <Input className="mt-2" name="country" defaultValue={String(billingInfo?.country ?? "")} />
-                    </div>
-                    <div>
-                      <Label className="text-sm font-medium">Address</Label>
-                      <Textarea className="mt-2" name="address" defaultValue={String(billingInfo?.address ?? "")} rows={2} />
-                    </div>
-                    <div className="grid gap-4 sm:grid-cols-2">
-                      <div>
-                        <Label className="text-sm font-medium">City</Label>
-                        <Input className="mt-2" name="city" defaultValue={String(billingInfo?.city ?? "")} />
-                      </div>
-                      <div>
-                        <Label className="text-sm font-medium">Postal code</Label>
-                        <Input className="mt-2" name="postalCode" defaultValue={String(billingInfo?.postalCode ?? "")} />
+                        <Label htmlFor="email" className="text-sm font-medium text-slate-700">Email</Label>
+                        <Input id="email" name="email" type="email" defaultValue={String(billingInfo?.email ?? user?.email ?? "")} className="mt-1.5 h-10 rounded-lg" />
                       </div>
                     </div>
                     <div>
-                      <Label className="text-sm font-medium">Tax ID / TIN</Label>
-                      <Input className="mt-2" name="taxId" defaultValue={String(billingInfo?.taxId ?? "")} placeholder="Optional for Bangladesh users" />
+                      <Label htmlFor="companyName" className="text-sm font-medium text-slate-700">Company name</Label>
+                      <Input id="companyName" name="companyName" defaultValue={String(billingInfo?.companyName ?? "")} className="mt-1.5 h-10 rounded-lg" />
                     </div>
-                    <DialogFooter>
+                    <div>
+                      <Label htmlFor="country" className="text-sm font-medium text-slate-700">Country</Label>
+                      <Input id="country" name="country" defaultValue={String(billingInfo?.country ?? "")} className="mt-1.5 h-10 rounded-lg" />
+                    </div>
+                    <div>
+                      <Label htmlFor="address" className="text-sm font-medium text-slate-700">Address</Label>
+                      <Textarea id="address" name="address" defaultValue={String(billingInfo?.address ?? "")} rows={2} className="mt-1.5 rounded-lg" />
+                    </div>
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                      <div>
+                        <Label htmlFor="city" className="text-sm font-medium text-slate-700">City</Label>
+                        <Input id="city" name="city" defaultValue={String(billingInfo?.city ?? "")} className="mt-1.5 h-10 rounded-lg" />
+                      </div>
+                      <div>
+                        <Label htmlFor="postalCode" className="text-sm font-medium text-slate-700">Postal code</Label>
+                        <Input id="postalCode" name="postalCode" defaultValue={String(billingInfo?.postalCode ?? "")} className="mt-1.5 h-10 rounded-lg" />
+                      </div>
+                    </div>
+                    <div>
+                      <Label htmlFor="taxId" className="text-sm font-medium text-slate-700">Tax ID / TIN</Label>
+                      <Input id="taxId" name="taxId" defaultValue={String(billingInfo?.taxId ?? "")} placeholder="Optional for Bangladesh users" className="mt-1.5 h-10 rounded-lg" />
+                      <p className="mt-1.5 text-xs text-slate-500">Required for some jurisdictions. Bangladesh users can leave blank.</p>
+                    </div>
+                    <DialogFooter className="-mx-6 mt-2 border-t border-slate-100 bg-slate-50/50 px-6 py-4">
                       <Button type="button" variant="outline" onClick={() => setShowBillingDialog(false)} className="rounded-full">Cancel</Button>
-                      <Button type="submit" disabled={updateBillingMutation.isPending} className="rounded-full">{updateBillingMutation.isPending ? "Saving…" : "Save changes"}</Button>
+                      <Button type="submit" disabled={updateBillingMutation.isPending} className="rounded-full bg-slate-950 text-white hover:bg-slate-800">
+                        {updateBillingMutation.isPending ? "Saving…" : "Save changes"}
+                      </Button>
                     </DialogFooter>
                   </form>
                 </DialogContent>
               </Dialog>
-            } />
-          </CardHeader>
-          <CardContent>
-          {billingInfoQuery.isLoading ? (
-            <div className="space-y-3">
-              <Skeleton className="h-5 w-48" />
-              <Skeleton className="h-5 w-64" />
-              <Skeleton className="h-5 w-32" />
-            </div>
-          ) : (
-            <div className="grid gap-3 sm:grid-cols-2">
-              {([
-                { label: "Full name", value: billingInfo?.fullName, icon: UserRound },
-                { label: "Email", value: billingInfo?.email, icon: Mail },
-                { label: "Company", value: billingInfo?.companyName, icon: Building2 },
-                { label: "Country", value: billingInfo?.country, icon: Globe },
-                { label: "Address", value: billingInfo?.address, icon: MapPin },
-                { label: "City", value: billingInfo?.city, icon: MapPin },
-                { label: "Postal code", value: billingInfo?.postalCode, icon: Hash },
-                { label: "Tax ID / TIN", value: billingInfo?.taxId, icon: Hash },
-              ] as Array<{ label: string; value: string | null | undefined; icon: any }>).map((item) => (
-                <div key={item.label} className="rounded-lg bg-slate-50 p-3">
-                  <p className="text-xs text-slate-500">{item.label}</p>
-                  <p className="mt-1 text-sm font-medium">{item.value || "—"}</p>
-                </div>
+            }
+          >
+            {billingInfoQuery.isLoading ? (
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {Array.from({ length: 6 }).map((_, i) => (
+                  <SkeletonBlock key={i} className="h-16 w-full rounded-xl" />
+                ))}
+              </div>
+            ) : (
+              <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {([
+                  { label: "Full name", value: billingInfo?.fullName, icon: UserRound },
+                  { label: "Email", value: billingInfo?.email ?? user?.email, icon: Mail },
+                  { label: "Company", value: billingInfo?.companyName, icon: Building2 },
+                  { label: "Country", value: billingInfo?.country, icon: Globe },
+                  { label: "Address", value: billingInfo?.address, icon: MapPin },
+                  { label: "City", value: billingInfo?.city, icon: MapPin },
+                  { label: "Postal code", value: billingInfo?.postalCode, icon: Hash },
+                  { label: "Tax ID / TIN", value: billingInfo?.taxId, icon: Hash },
+                ] as Array<{ label: string; value: string | null | undefined; icon: any }>).map((item) => (
+                  <div key={item.label} className="rounded-xl border border-slate-200/80 bg-slate-50/40 px-4 py-3">
+                    <dt className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wider text-slate-500">
+                      <item.icon className="h-3 w-3" />
+                      {item.label}
+                    </dt>
+                    <dd className="mt-1 text-sm font-medium text-slate-900">{item.value || <span className="text-slate-400">—</span>}</dd>
+                  </div>
+                ))}
+              </dl>
+            )}
+          </SectionCard>
+
+          <SectionCard
+            eyebrow="Security"
+            title="How we keep billing secure"
+            description="Built on industry-standard security practices."
+          >
+            <ul className="space-y-4">
+              {[
+                { icon: ShieldCheck, title: "No card storage", desc: "Card numbers, CVV, and sensitive credentials are stored only by Stripe. Never on our servers." },
+                { icon: RefreshCw, title: "Verified by Stripe", desc: "All payment and subscription state is verified server-side via signed webhooks." },
+                { icon: Hash, title: "Signed & encrypted", desc: "Billing endpoints are authenticated, and all traffic uses TLS end-to-end." },
+              ].map((item) => (
+                <li key={item.title} className="flex items-start gap-3">
+                  <span className="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-blue-50 text-blue-600">
+                    <item.icon className="h-4 w-4" />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-slate-900">{item.title}</p>
+                    <p className="mt-0.5 text-xs leading-5 text-slate-500">{item.desc}</p>
+                  </div>
+                </li>
               ))}
-            </div>
-          )}
-          </CardContent>
-        </Card>
-
-        <Card className="lg:col-span-2 border-blue-50 bg-blue-50/50">
-          <CardHeader>
-            <SectionHeader eyebrow="Security" title="How we keep billing secure" description="Your payment data is never stored on our servers." />
-          </CardHeader>
-          <CardContent>
-            <div className="grid gap-4 sm:grid-cols-3">
-              <div className="flex gap-3">
-                <Shield className="h-5 w-5 shrink-0 text-blue-600" />
-                <div>
-                  <p className="text-sm font-medium">No card storage</p>
-                  <p className="mt-1 text-xs text-slate-500">We never store raw card numbers, CVV, or sensitive credentials.</p>
-                </div>
-              </div>
-              <div className="flex gap-3">
-                <Globe className="h-5 w-5 shrink-0 text-blue-600" />
-                <div>
-                  <p className="text-sm font-medium">Verified payments</p>
-                  <p className="mt-1 text-xs text-slate-500">All payment status is verified server-side through Stripe and webhooks.</p>
-                </div>
-              </div>
-              <div className="flex gap-3">
-                <LockIcon className="h-5 w-5 shrink-0 text-blue-600" />
-                <div>
-                  <p className="text-sm font-medium">Encrypted connections</p>
-                  <p className="mt-1 text-xs text-slate-500">All billing operations use TLS and authenticated backend endpoints.</p>
-                </div>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
+            </ul>
+          </SectionCard>
+        </div>
       </div>
-    </>
+    </TooltipProvider>
   );
 }
 
-function LockIcon(props: React.ComponentProps<"svg">) {
+function EmptyState({
+  icon,
+  title,
+  description,
+  action,
+  className,
+}: {
+  icon: React.ReactNode;
+  title: string;
+  description: string;
+  action?: React.ReactNode;
+  className?: string;
+}) {
   return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" {...props}>
-      <rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
-      <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-    </svg>
+    <div className={cn("flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-200 bg-slate-50/30 px-6 py-10 text-center", className)}>
+      <div className="grid h-12 w-12 place-items-center rounded-full bg-white text-slate-400 ring-1 ring-slate-200">{icon}</div>
+      <h3 className="mt-4 text-sm font-semibold text-slate-900">{title}</h3>
+      <p className="mt-1 max-w-sm text-xs leading-5 text-slate-500">{description}</p>
+      {action && <div className="mt-4">{action}</div>}
+    </div>
   );
 }
+
+
+

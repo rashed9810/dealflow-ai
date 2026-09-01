@@ -62,3 +62,6 @@ CREATE TABLE `bangladeshTransactions` (
 	`createdAt` timestamp NOT NULL DEFAULT (now()),
 	CONSTRAINT `bangladeshTransactions_id` PRIMARY KEY(`id`)
 );
+--> statement-breakpoint
+ALTER TABLE `subscriptions` ADD `updatedAt` timestamp NOT NULL DEFAULT (now()) ON UPDATE CURRENT_TIMESTAMP;
+

@@ -167,17 +167,25 @@ export const appRouter = router({
       const subscription = await getSubscription(ctx.user.id);
       if (subscription?.stripeCustomerId) {
         const stripeInvoices = await getStripeInvoices(subscription.stripeCustomerId);
-        const merged: any[] = [...localInvoices];
         for (const si of stripeInvoices) {
           const exists = localInvoices.some((li: any) => li.providerInvoiceId === si.providerInvoiceId);
           if (!exists) {
-            await createInvoice({ userId: ctx.user.id, amount: si.amount as any, currency: si.currency, status: si.status, description: si.description, plan: si.plan, provider: si.provider, providerInvoiceId: si.providerInvoiceId, providerPaymentId: si.providerPaymentId ?? null });
-            merged.push(si);
+            await createInvoice({
+              userId: ctx.user.id,
+              amount: String(si.amount),
+              currency: si.currency,
+              status: si.status ?? "pending",
+              description: si.description,
+              plan: si.plan,
+              provider: si.provider,
+              providerInvoiceId: si.providerInvoiceId,
+              providerPaymentId: si.providerPaymentId ?? null,
+            });
           }
         }
-        return merged.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
       }
-      return localInvoices;
+      const merged = await listLocalInvoices(ctx.user.id);
+      return merged.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
     }),
     invoice: protectedProcedure.input(z.object({ id: z.number() })).query(async ({ ctx, input }) => {
       const local = await getLocalInvoiceById(ctx.user.id, input.id);

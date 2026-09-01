@@ -103,6 +103,13 @@ export async function getSubscription(userId: number) {
   return rows[0];
 }
 
+export async function getSubscriptionByCustomerId(stripeCustomerId: string) {
+  const db = await getDb();
+  if (!db) return undefined;
+  const rows = await db.select().from(subscriptions).where(eq(subscriptions.stripeCustomerId, stripeCustomerId)).orderBy(desc(subscriptions.createdAt)).limit(1);
+  return rows[0];
+}
+
 export async function upsertSubscription(input: typeof subscriptions.$inferInsert) {
   const db = await getDb();
   if (!db) return undefined;

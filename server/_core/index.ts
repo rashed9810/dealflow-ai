@@ -7,7 +7,7 @@ import { registerOAuthRoutes } from "./oauth";
 import { registerStorageProxy } from "./storageProxy";
 import { appRouter } from "../routers";
 import { createContext } from "./context";
-import { stripe, syncStripeSubscription, resolveWebhookUserId } from "./billing";
+import { stripe, syncStripeSubscription, resolveWebhookUserId, handleStripeInvoiceEvent } from "./billing";
 import { ENV } from "./env";
 
 function isPortAvailable(port: number): Promise<boolean> {
@@ -42,6 +42,8 @@ async function startServer() {
       if (event.type === "customer.subscription.created" || event.type === "customer.subscription.updated" || event.type === "customer.subscription.deleted") {
         const subscription = event.data.object;
         await syncStripeSubscription(subscription, await resolveWebhookUserId(subscription));
+      } else if (event.type === "invoice.paid" || event.type === "invoice.payment_succeeded" || event.type === "invoice.payment_failed") {
+        await handleStripeInvoiceEvent(event);
       }
       res.json({ received: true });
     } catch (error) {

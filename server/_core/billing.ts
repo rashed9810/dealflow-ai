@@ -1,5 +1,5 @@
 import Stripe from "stripe";
-import { createInvoice, getSubscription, getUserByOpenId, listInvoices, upsertBillingInformation, upsertPaymentMethod, upsertSubscription } from "../db";
+import { createInvoice, getSubscription, getSubscriptionByCustomerId, getUserByOpenId, listInvoices, upsertBillingInformation, upsertPaymentMethod, upsertSubscription } from "../db";
 import { ENV } from "./env";
 
 export const stripe = ENV.stripeSecretKey ? new Stripe(ENV.stripeSecretKey) : null;
@@ -145,4 +145,32 @@ export async function getBillingInfoFromStripe(customerId: string) {
     city: customer.address?.city || undefined,
     postalCode: customer.address?.postal_code || undefined,
   };
+}
+
+export async function syncStripeInvoice(invoice: any) {
+  const customerId = typeof invoice.customer === "string" ? invoice.customer : invoice.customer?.id;
+  if (!customerId) return;
+  const sub = await getSubscriptionByCustomerId(customerId);
+  if (!sub) return;
+  await createInvoice({
+    userId: sub.userId,
+    subscriptionId: sub.stripeSubscriptionId ?? null,
+    amount: String(invoice.amount_paid / 100),
+    currency: invoice.currency.toUpperCase(),
+    status: invoice.status === "paid" ? "paid" : invoice.status === "open" ? "pending" : invoice.status === "void" ? "failed" : invoice.status,
+    description: invoice.description || "DealFlow Pro subscription",
+    plan: "pro",
+    provider: "stripe",
+    providerInvoiceId: invoice.id,
+    providerPaymentId: typeof invoice.payment_intent === "string" ? invoice.payment_intent : null,
+  });
+}
+
+export async function handleStripeInvoiceEvent(event: Stripe.Event) {
+  const invoice = event.data.object as any;
+  if (event.type === "invoice.payment_failed") {
+    await syncStripeInvoice(invoice);
+  } else if (event.type === "invoice.paid" || event.type === "invoice.payment_succeeded") {
+    await syncStripeInvoice(invoice);
+  }
 }
