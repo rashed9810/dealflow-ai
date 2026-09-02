@@ -298,6 +298,11 @@ export default function Billing() {
   const trialProgressPct = trialRemainingDays != null ? Math.max(0, Math.min(100, (trialRemainingDays / PLAN_TRIAL_DAYS) * 100)) : 0;
 
   const handleCheckout = () => {
+    if (!configured) {
+      toast.error("Stripe billing is not configured. Set STRIPE_SECRET_KEY and STRIPE_PRICE_ID_PRO to enable checkout.");
+      return;
+    }
+
     checkoutMutation.mutate(undefined, {
       onSuccess: (result) => { if (result.url) window.location.href = result.url; },
       onError: (error) => toast.error(error.message || "Unable to start checkout."),
@@ -305,6 +310,11 @@ export default function Billing() {
   };
 
   const handlePortal = () => {
+    if (!configured) {
+      toast.error("Stripe billing is not configured. Add the billing environment variables to enable the portal.");
+      return;
+    }
+
     portalMutation.mutate(undefined, {
       onSuccess: (result) => { if (result.url) window.location.href = result.url; },
       onError: (error) => toast.error(error.message || "Unable to open billing portal."),
@@ -401,7 +411,7 @@ export default function Billing() {
                 <h3 className="text-[15px] font-semibold text-red-900">Payment failed</h3>
                 <p className="mt-1 text-sm leading-5 text-red-700">Your most recent payment could not be processed. Update your payment method to keep your DealFlow Pro subscription active.</p>
                 <div className="mt-4 flex flex-wrap gap-2">
-                  <Button onClick={handlePortal} disabled={portalMutation.isPending} className="rounded-full bg-red-600 px-5 text-white hover:bg-red-700">
+                  <Button onClick={handlePortal} disabled={portalMutation.isPending || !configured} className="rounded-full bg-red-600 px-5 text-white hover:bg-red-700">
                     {portalMutation.isPending ? "Opening…" : "Update payment method"}
                   </Button>
                   <Button onClick={() => window.location.reload()} variant="outline" className="rounded-full border-red-200 bg-white text-red-700 hover:bg-red-50">
@@ -577,7 +587,7 @@ export default function Billing() {
             title="Saved payment methods"
             description="Manage the cards and accounts used to pay for DealFlow Pro."
             action={
-              <Button onClick={handlePortal} disabled={portalMutation.isPending} variant="outline" className="rounded-full border-slate-200 text-slate-700 hover:bg-slate-50">
+              <Button onClick={handlePortal} disabled={portalMutation.isPending || !configured} variant="outline" className="rounded-full border-slate-200 text-slate-700 hover:bg-slate-50">
                 {portalMutation.isPending ? "Opening…" : "Manage in Stripe"}
                 <ExternalLink className="ml-1.5 h-3.5 w-3.5" />
               </Button>
@@ -594,7 +604,7 @@ export default function Billing() {
                 title="No payment method on file"
                 description="Add a card during checkout to start your Pro subscription. Your card details are stored securely by Stripe — never on our servers."
                 action={
-                  <Button onClick={handlePortal} disabled={portalMutation.isPending} className="rounded-full bg-slate-950 px-4 text-white hover:bg-slate-800">
+                  <Button onClick={handlePortal} disabled={portalMutation.isPending || !configured} className="rounded-full bg-slate-950 px-4 text-white hover:bg-slate-800">
                     Add payment method
                     <ArrowRight className="ml-2 h-4 w-4" />
                   </Button>

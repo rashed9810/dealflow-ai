@@ -2,17 +2,28 @@ import Stripe from "stripe";
 import { createInvoice, getSubscription, getSubscriptionByCustomerId, getUserByOpenId, listInvoices, upsertBillingInformation, upsertPaymentMethod, upsertSubscription } from "../db";
 import { ENV } from "./env";
 
+export function isStripeBillingConfigured() {
+  return Boolean(ENV.stripeSecretKey && ENV.stripePriceIdPro);
+}
+
 export const stripe = ENV.stripeSecretKey ? new Stripe(ENV.stripeSecretKey) : null;
 
 export function billingConfig() {
   return {
-    configured: Boolean(stripe && ENV.stripePriceIdPro),
-    priceId: ENV.stripePriceIdPro,
+    configured: isStripeBillingConfigured(),
+    priceId: ENV.stripePriceIdPro || null,
   };
 }
 
+function requireStripeBilling() {
+  if (!isStripeBillingConfigured()) {
+    throw new Error("Stripe billing is not configured. Set STRIPE_SECRET_KEY and STRIPE_PRICE_ID_PRO in your environment.");
+  }
+}
+
 export async function createCheckoutSession(userId: number, email: string | null, openId: string) {
-  if (!stripe || !ENV.stripePriceIdPro) throw new Error("Stripe billing is not configured.");
+  requireStripeBilling();
+  if (!stripe) throw new Error("Stripe billing is not configured.");
   const subscription = await getSubscription(userId);
   let customerId = subscription?.stripeCustomerId;
   if (!customerId) {
@@ -33,6 +44,7 @@ export async function createCheckoutSession(userId: number, email: string | null
 }
 
 export async function createPortalSession(userId: number) {
+  requireStripeBilling();
   if (!stripe) throw new Error("Stripe billing is not configured.");
   const subscription = await getSubscription(userId);
   if (!subscription?.stripeCustomerId) throw new Error("No Stripe customer is attached to this account.");
@@ -66,6 +78,7 @@ export async function resolveWebhookUserId(subscription: Stripe.Subscription) {
 }
 
 export async function cancelSubscription(userId: number) {
+  requireStripeBilling();
   if (!stripe) throw new Error("Stripe billing is not configured.");
   const subscription = await getSubscription(userId);
   if (!subscription?.stripeSubscriptionId) throw new Error("No active subscription found.");
@@ -84,6 +97,7 @@ export async function cancelSubscription(userId: number) {
 }
 
 export async function resumeSubscription(userId: number) {
+  requireStripeBilling();
   if (!stripe) throw new Error("Stripe billing is not configured.");
   const subscription = await getSubscription(userId);
   if (!subscription?.stripeSubscriptionId) throw new Error("No subscription found to resume.");

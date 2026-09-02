@@ -3,6 +3,7 @@ import { appRouter } from "./routers";
 import { COOKIE_NAME } from "../shared/const";
 import type { TrpcContext } from "./_core/context";
 import { upsertBillingInformation } from "./db";
+import { isStripeBillingConfigured } from "./_core/billing";
 
 type CookieCall = {
   name: string;
@@ -81,6 +82,22 @@ describe("billing persistence without a configured database", () => {
       });
     } finally {
       if (prior) process.env.DATABASE_URL = prior;
+    }
+  });
+});
+
+describe("billing configuration guard", () => {
+  it("reports Stripe as unconfigured when required env vars are missing", () => {
+    const priorSecret = process.env.STRIPE_SECRET_KEY;
+    const priorPrice = process.env.STRIPE_PRICE_ID_PRO;
+    delete process.env.STRIPE_SECRET_KEY;
+    delete process.env.STRIPE_PRICE_ID_PRO;
+
+    try {
+      expect(isStripeBillingConfigured()).toBe(false);
+    } finally {
+      if (priorSecret) process.env.STRIPE_SECRET_KEY = priorSecret;
+      if (priorPrice) process.env.STRIPE_PRICE_ID_PRO = priorPrice;
     }
   });
 });
