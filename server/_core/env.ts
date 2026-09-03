@@ -1,4 +1,5 @@
 export const ENV = {
+  appUrl: process.env.FRONTEND_URL ?? "http://localhost:5173",
   appId: process.env.VITE_APP_ID ?? "",
   cookieSecret: process.env.JWT_SECRET ?? "",
   databaseUrl: process.env.DATABASE_URL ?? "",
@@ -10,4 +11,8 @@ export const ENV = {
   stripeSecretKey: process.env.STRIPE_SECRET_KEY ?? "",
   stripePriceIdPro: process.env.STRIPE_PRICE_ID_PRO ?? "",
   stripeWebhookSecret: process.env.STRIPE_WEBHOOK_SECRET ?? "",
+  resendApiKey: process.env.RESEND_API_KEY ?? "",
+  emailFrom: process.env.EMAIL_FROM ?? "DealFlow AI <digest@localhost>",
+  bangladeshGatewayUrl: process.env.BANGLADESH_GATEWAY_URL ?? "",
+  bangladeshGatewayKey: process.env.BANGLADESH_GATEWAY_KEY ?? "",
 };

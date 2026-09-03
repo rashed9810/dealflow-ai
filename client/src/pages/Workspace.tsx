@@ -18,6 +18,7 @@ type View = "dashboard" | "leads" | "detail" | "preferences" | "billing" | "prof
 export default function Workspace({ view }: { view: View }) {
   const { user, loading } = useAuth();
   const subscription = trpc.billing.status.useQuery(undefined, { enabled: Boolean(user) });
+  const leadsQuery = trpc.leads.list.useQuery(undefined, { enabled: Boolean(user) });
   const [location] = useLocation();
   const [mobileMenu, setMobileMenu] = useState(false);
   const [query, setQuery] = useState("");
@@ -58,13 +59,32 @@ export default function Workspace({ view }: { view: View }) {
       })()
     : sampleLeads[0];
 
+  const leads = useMemo(() => {
+    if (!leadsQuery.data) return sampleLeads.filter((lead) => lead.status === "approved");
+    return leadsQuery.data.map((lead: any) => ({
+      id: `lead-${lead.id}`,
+      title: lead.title,
+      organization: lead.organization,
+      location: lead.location ?? "",
+      source: "Database source",
+      sourceUrl: lead.sourceUrl,
+      budget: lead.budgetText ?? "Budget not specified",
+      deadline: lead.deadline ? new Date(lead.deadline).toLocaleDateString() : "Not specified",
+      summary: lead.summary ?? lead.rawExcerpt ?? "",
+      requirements: Array.isArray(lead.requirements) ? lead.requirements : [],
+      topics: Array.isArray(lead.matchTopics) ? lead.matchTopics : [],
+      matchScore: lead.confidence ? Math.round(Number(lead.confidence) * 100) : 0,
+      status: lead.status,
+    }));
+  }, [leadsQuery.data]);
+
   const filtered = useMemo(() => {
-    return sampleLeads.filter((lead) => {
+    return leads.filter((lead) => {
       const statusMatch = filter === "All leads" || lead.status === "approved";
       const searchMatch = `${lead.title} ${lead.organization} ${lead.topics.join(" ")}`.toLowerCase().includes(query.toLowerCase());
       return statusMatch && searchMatch;
     });
-  }, [filter, query]);
+  }, [filter, leads, query]);
 
   const toggleSaved = (id: string) => {
     const willSave = !saved.includes(id);
@@ -201,6 +221,8 @@ function Admin() {
   const [location] = useLocation();
   const [running, setRunning] = useState(false);
   const [reviewed, setReviewed] = useState<Record<string, "approved" | "rejected">>({});
+  const [newSourceName, setNewSourceName] = useState("");
+  const [newSourceUrl, setNewSourceUrl] = useState("");
   const utils = trpc.useUtils();
   const section = location.includes("sources") ? "sources" : location.includes("scrapes") ? "scrapes" : "review";
   const sourcesQuery = trpc.admin.sources.useQuery();
@@ -208,12 +230,14 @@ function Admin() {
   const pendingLeadsQuery = trpc.admin.pendingLeads.useQuery();
   const reviewMutation = trpc.admin.reviewLead.useMutation();
   const runScrapeMutation = trpc.admin.runScrape.useMutation();
+  const updateSourceMutation = trpc.admin.updateSource.useMutation();
+  const createSourceMutation = trpc.admin.createSource.useMutation();
   const sources = sourcesQuery.data?.length
-    ? sourcesQuery.data.map((source) => [source.name, source.url, source.active ? "Active" : "Paused", source.lastScraped ?? "Never"])
+    ? sourcesQuery.data.map((source) => [source.id, source.name, source.url, source.active ? "Active" : "Paused", source.lastScraped ?? "Never"])
     : [
-        ["Foundation RFP Center", "https://example.com/foundation", "Active", "Today, 08:12"],
-        ["Open Procurement Monitor", "https://example.com/procurement", "Active", "Today, 08:08"],
-        ["Regional Bid Notices", "https://example.com/bids", "Paused", "Aug 14, 2026"],
+        ["source-1", "Foundation RFP Center", "https://example.com/foundation", "Active", "Today, 08:12"],
+        ["source-2", "Open Procurement Monitor", "https://example.com/procurement", "Active", "Today, 08:08"],
+        ["source-3", "Regional Bid Notices", "https://example.com/bids", "Paused", "Aug 14, 2026"],
       ];
   const runs = runsQuery.data?.length
     ? runsQuery.data.map((run) => [run.source, run.status, `${run.found} leads`, new Date(run.started).toLocaleString()])
@@ -228,6 +252,19 @@ function Admin() {
   const submitReview = (leadId: string, status: "approved" | "rejected") => {
     reviewMutation.mutate({ leadId, status }, { onSuccess: () => { setReviewed((current) => ({ ...current, [leadId]: status })); toast.success(`Lead ${status}`); utils.admin.pendingLeads.invalidate(); }, onError: (error) => toast.error(error.message) });
   };
+  const toggleSource = (sourceId: string, active: boolean) => {
+    updateSourceMutation.mutate({ sourceId, active: !active }, {
+      onSuccess: () => { utils.admin.sources.invalidate(); toast.success(active ? "Source paused" : "Source activated"); },
+      onError: (error) => toast.error(error.message),
+    });
+  };
+  const submitSource = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    createSourceMutation.mutate({ name: newSourceName, url: newSourceUrl, sourceType: "web" }, {
+      onSuccess: () => { setNewSourceName(""); setNewSourceUrl(""); utils.admin.sources.invalidate(); toast.success("Source added"); },
+      onError: (error) => toast.error(error.message),
+    });
+  };
   return (
     <>
       <PageIntro eyebrow="Admin console" title="Review the pipeline." copy="Approve, reject, and monitor public opportunity sources before they reach subscribers." action={<Button onClick={() => { setRunning(true); runScrapeMutation.mutate({}, { onSuccess: () => { utils.admin.scrapeRuns.invalidate(); utils.admin.sources.invalidate(); }, onSettled: () => setRunning(false) }); }} className="rounded-full bg-blue-600">{running || runScrapeMutation.isPending ? "Scraping sources…" : "Run all sources"}</Button>} />
@@ -240,16 +277,20 @@ function Admin() {
         <div className="mt-8 rounded-2xl border border-slate-200 bg-white shadow-sm">
           <div className="flex items-center justify-between border-b border-slate-100 p-5">
             <div><h2 className="font-semibold">Configured sources</h2><p className="mt-1 text-xs text-slate-500">Public pages monitored by the first-release adapters.</p></div>
-            <Button size="sm" onClick={() => toast.info("Source onboarding is ready for the next adapter configuration step.")} className="rounded-full bg-slate-950">Add source</Button>
+            <form onSubmit={submitSource} className="flex flex-wrap gap-2 sm:justify-end">
+              <Input value={newSourceName} onChange={(event) => setNewSourceName(event.target.value)} placeholder="Source name" required className="h-9 w-36 text-xs" />
+              <Input type="url" value={newSourceUrl} onChange={(event) => setNewSourceUrl(event.target.value)} placeholder="https://example.com" required className="h-9 w-44 text-xs" />
+              <Button size="sm" type="submit" disabled={createSourceMutation.isPending} className="rounded-full bg-slate-950">{createSourceMutation.isPending ? "Adding…" : "Add source"}</Button>
+            </form>
           </div>
           <div className="divide-y divide-slate-100">
-            {sources.map(([name, url, status, last]) => (
-              <div key={name} className="flex flex-col gap-3 p-5 sm:flex-row sm:items-center sm:justify-between">
+            {sources.map(([id, name, url, status, last]) => (
+              <div key={String(id)} className="flex flex-col gap-3 p-5 sm:flex-row sm:items-center sm:justify-between">
                 <div><p className="font-medium">{name}</p><p className="mt-1 text-xs text-slate-500">{url}</p></div>
                 <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500 sm:gap-5">
                   <span className={`rounded-full px-2.5 py-1 ${status === "Active" ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>{status}</span>
                   <span className="break-words">Last checked {last}</span>
-                  <Button variant="outline" size="sm" className="rounded-full">Configure</Button>
+                  <Button variant="outline" size="sm" disabled={!sourcesQuery.data?.some((source) => String(source.id) === String(id)) || updateSourceMutation.isPending} onClick={() => toggleSource(String(id), status === "Active")} className="rounded-full">{status === "Active" ? "Pause" : "Activate"}</Button>
                 </div>
               </div>
             ))}

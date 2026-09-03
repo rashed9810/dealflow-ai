@@ -25,6 +25,8 @@ export type BangladeshPaymentResult = {
   message: string;
 };
 
+import { ENV } from "./env";
+
 export const BANGLADESH_METHODS: BangladeshPaymentMethod[] = [
   {
     id: "bkash",
@@ -79,20 +81,29 @@ export function validateBangladeshPaymentRequest(input: BangladeshPaymentRequest
   return { valid: true };
 }
 
-export async function createBangladeshPaymentSession(_input: BangladeshPaymentRequest): Promise<BangladeshPaymentResult> {
-  return {
-    success: false,
-    status: "failed",
-    message: "Bangladesh payment gateway is not configured. Please contact support or use Stripe Checkout.",
-  };
+export async function createBangladeshPaymentSession(input: BangladeshPaymentRequest): Promise<BangladeshPaymentResult> {
+  if (!ENV.bangladeshGatewayUrl || !ENV.bangladeshGatewayKey) {
+    return { success: false, status: "failed", message: "Bangladesh payment gateway is not configured. Please contact support or use Stripe Checkout." };
+  }
+  try {
+    const response = await fetch(`${ENV.bangladeshGatewayUrl.replace(/\/$/, "")}/payments`, { method: "POST", headers: { Authorization: `Bearer ${ENV.bangladeshGatewayKey}`, "Content-Type": "application/json" }, body: JSON.stringify(input) });
+    const data = await response.json().catch(() => ({})) as { transactionId?: string; providerTransactionId?: string; status?: "pending" | "completed" | "failed"; message?: string };
+    if (!response.ok || !data.transactionId) return { success: false, status: "failed", message: data.message || "Bangladesh payment gateway rejected the request." };
+    return { success: true, transactionId: data.transactionId, providerTransactionId: data.providerTransactionId, status: data.status ?? "pending", message: data.message || "Payment session created." };
+  } catch {
+    return { success: false, status: "failed", message: "Bangladesh payment gateway could not be reached." };
+  }
 }
 
-export async function verifyBangladeshPayment(_transactionId: string): Promise<BangladeshPaymentResult> {
-  return {
-    success: false,
-    status: "failed",
-    message: "Bangladesh payment gateway is not configured.",
-  };
+export async function verifyBangladeshPayment(transactionId: string): Promise<BangladeshPaymentResult> {
+  if (!ENV.bangladeshGatewayUrl || !ENV.bangladeshGatewayKey) return { success: false, status: "failed", message: "Bangladesh payment gateway is not configured." };
+  try {
+    const response = await fetch(`${ENV.bangladeshGatewayUrl.replace(/\/$/, "")}/payments/${encodeURIComponent(transactionId)}`, { headers: { Authorization: `Bearer ${ENV.bangladeshGatewayKey}` } });
+    const data = await response.json().catch(() => ({})) as { providerTransactionId?: string; status?: "pending" | "completed" | "failed"; message?: string };
+    return { success: response.ok, providerTransactionId: data.providerTransactionId, status: data.status ?? "failed", message: data.message || (response.ok ? "Payment verified." : "Payment verification failed.") };
+  } catch {
+    return { success: false, status: "failed", message: "Bangladesh payment gateway could not be reached." };
+  }
 }
 
 export function getBangladeshMethodById(methodId: string): BangladeshPaymentMethod | undefined {

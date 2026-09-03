@@ -1,4 +1,4 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, gte } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
 import {
   InsertBillingInformation,
@@ -19,6 +19,7 @@ import {
   invoices,
   paymentMethods,
   bangladeshTransactions,
+  emailEvents,
 } from "../drizzle/schema";
 import { ENV } from "./_core/env";
 
@@ -271,6 +272,45 @@ export async function getLeadById(leadId: number) {
   return result[0];
 }
 
+export async function createLead(input: typeof leads.$inferInsert) {
+  const db = await getDb();
+  if (!db) return undefined;
+  const result = await db.insert(leads).values(input);
+  return { ...input, id: Number(result[0]?.insertId ?? 0) };
+}
+
+export async function listLeads(status: "pending" | "approved" | "rejected" | "archived" = "approved") {
+  const db = await getDb();
+  if (!db) return undefined;
+  return db.select().from(leads).where(eq(leads.status, status)).orderBy(desc(leads.createdAt));
+}
+
+export async function listApprovedLeadsSince(since: Date) {
+  const db = await getDb();
+  if (!db) return undefined;
+  return db.select().from(leads).where(and(eq(leads.status, "approved"), gte(leads.createdAt, since))).orderBy(desc(leads.createdAt));
+}
+
+export async function listDigestUsers() {
+  const db = await getDb();
+  if (!db) return undefined;
+  return db.select({ user: users, preferences: userPreferences }).from(users).innerJoin(userPreferences, eq(users.id, userPreferences.userId));
+}
+
+export async function hasEmailEvent(userId: number, leadId: number, type: string) {
+  const db = await getDb();
+  if (!db) return undefined;
+  const rows = await db.select({ id: emailEvents.id }).from(emailEvents).where(and(eq(emailEvents.userId, userId), eq(emailEvents.leadId, leadId), eq(emailEvents.type, type))).limit(1);
+  return Boolean(rows[0]);
+}
+
+export async function createEmailEvent(input: typeof emailEvents.$inferInsert) {
+  const db = await getDb();
+  if (!db) return undefined;
+  const result = await db.insert(emailEvents).values(input);
+  return { ...input, id: Number(result[0]?.insertId ?? 0) };
+}
+
 export async function listPendingLeads() {
   const db = await getDb();
   if (!db) return undefined;
@@ -292,6 +332,21 @@ export async function listSources() {
   return db.select().from(sources).orderBy(desc(sources.createdAt));
 }
 
+export async function createSource(input: typeof sources.$inferInsert) {
+  const db = await getDb();
+  if (!db) return undefined;
+  const result = await db.insert(sources).values(input);
+  return { ...input, id: Number(result[0]?.insertId ?? 0) };
+}
+
+export async function updateSource(sourceId: number, input: Partial<typeof sources.$inferInsert>) {
+  const db = await getDb();
+  if (!db) return undefined;
+  await db.update(sources).set(input).where(eq(sources.id, sourceId));
+  const rows = await db.select().from(sources).where(eq(sources.id, sourceId)).limit(1);
+  return rows[0];
+}
+
 export async function listScrapeRuns() {
   const db = await getDb();
   if (!db) return undefined;
@@ -303,6 +358,14 @@ export async function createScrapeRun(sourceId: number, status = "started") {
   if (!db) return undefined;
   const result = await db.insert(scrapeRuns).values({ sourceId, status, foundCount: 0 });
   return result;
+}
+
+export async function updateScrapeRun(runId: number, input: Partial<typeof scrapeRuns.$inferInsert>) {
+  const db = await getDb();
+  if (!db) return undefined;
+  await db.update(scrapeRuns).set(input).where(eq(scrapeRuns.id, runId));
+  const rows = await db.select().from(scrapeRuns).where(eq(scrapeRuns.id, runId)).limit(1);
+  return rows[0];
 }
 
 export type { InsertUserPreference };

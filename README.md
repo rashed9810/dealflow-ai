@@ -1,6 +1,6 @@
 # DealFlow AI
 
-DealFlow AI is a full-stack lead discovery and review app for boutique web design agencies. It combines a marketing landing page, AI-ranked opportunity feed, protected workspace, billing flow, and admin review console.
+DealFlow AI is a full-stack lead discovery and review app for boutique web design agencies. It combines a marketing landing page, protected workspace, opportunity feed, billing flow, and admin review console.
 
 ## What is included
 
@@ -9,8 +9,26 @@ DealFlow AI is a full-stack lead discovery and review app for boutique web desig
 - Drizzle + MySQL database layer
 - Manus-style OAuth/session flow
 - Stripe billing integration hooks and portal support
-- admin review and scrape-run screen
+- database-backed approved lead feed with a development sample fallback
+- admin review, source management, and scrape-run screens
 - local demo auth fallback for development when OAuth is not configured
+
+## Feature status
+
+| Feature | Status |
+| --- | --- |
+| Marketing homepage and responsive workspace | Implemented |
+| Protected routes and session handling | Implemented; OAuth configuration required for real login |
+| Approved lead feed | Implemented with database-backed API and development fallback |
+| Lead detail and saved/dismissed state | Implemented; persistence requires a database |
+| User preferences | Implemented; persistence requires a database |
+| Admin lead review | Implemented for stored leads |
+| Admin source creation and activation toggle | Implemented; persistence requires a database |
+| Admin-triggered public HTML scrape | Implemented with timeout, run logging, deduplication, and pending leads |
+| PDF extraction and AI lead enrichment | Not yet implemented as a production worker |
+| Stripe billing | Implemented behind Stripe configuration |
+| Bangladesh payment gateway | Interface and validation implemented; provider integration required |
+| Daily email digest | Not yet implemented |
 
 ## Stack
 
@@ -28,7 +46,7 @@ DealFlow AI is a full-stack lead discovery and review app for boutique web desig
 - MySQL database for persistent storage (required for real DB-backed behavior)
 - optional: Stripe test account keys
 - optional: OAuth provider configuration
-- optional: OpenAI / built-in Forge integration keys
+- optional: built-in Forge integration keys for AI and platform services
 
 ## Local setup
 
@@ -68,7 +86,12 @@ STRIPE_SECRET_KEY=
 STRIPE_PRICE_ID_PRO=
 STRIPE_WEBHOOK_SECRET=
 
-OPENAI_API_KEY=
+RESEND_API_KEY=
+EMAIL_FROM=DealFlow AI <digest@example.com>
+
+BANGLADESH_GATEWAY_URL=
+BANGLADESH_GATEWAY_KEY=
+
 ```
 
 ## Run locally
@@ -104,7 +127,7 @@ npm run build
 
 ## Environment behavior
 
-This project is designed to support multiple deployment states, and the app behaves gracefully when optional services are not configured.
+This project supports multiple deployment states. Optional integrations fail with an explicit configuration message instead of preventing the frontend or backend from starting.
 
 ### Required for full production behavior
 
@@ -112,12 +135,13 @@ This project is designed to support multiple deployment states, and the app beha
 - `OAUTH_SERVER_URL` and `VITE_APP_ID` for real authentication
 - `STRIPE_SECRET_KEY` and `STRIPE_PRICE_ID_PRO` for billing checkout and portal flows
 - `STRIPE_WEBHOOK_SECRET` for webhook verification
+- `RESEND_API_KEY` and `EMAIL_FROM` for the daily digest
 
 ### Optional but supported
 
-- `BUILT_IN_FORGE_API_URL` / `BUILT_IN_FORGE_API_KEY` for built-in storage and backend APIs
-- `OPENAI_API_KEY` for AI completion flows
+- `BUILT_IN_FORGE_API_URL` / `BUILT_IN_FORGE_API_KEY` for built-in storage, backend APIs, and LLM completion flows
 - `VITE_OAUTH_PORTAL_URL` for corporate or external OAuth redirect flow
+- `BANGLADESH_GATEWAY_URL` and `BANGLADESH_GATEWAY_KEY` for a provider implementing the documented payment session contract
 
 ### Development fallback
 
@@ -127,7 +151,13 @@ When `VITE_OAUTH_PORTAL_URL` is not set in development mode, the app falls back 
 
 The app uses Drizzle with MySQL. The database layer is implemented in [server/db.ts](server/db.ts), and migrations are managed through [drizzle.config.ts](drizzle.config.ts).
 
-Without a `DATABASE_URL`, the app will start in a no-database-safe mode, but persistence and admin data features will not work correctly.
+Without a `DATABASE_URL`, the app starts in a development-safe fallback mode. Database mutations cannot persist, stored leads are unavailable, and the UI uses clearly marked sample data where supported. Configure MySQL before testing real persistence or deploying.
+
+To generate and apply Drizzle migrations after setting `DATABASE_URL`:
+
+```bash
+npm run db:push
+```
 
 ## Billing and auth configuration notes
 
@@ -147,11 +177,13 @@ Billing and OAuth are implemented in the backend, but they remain intentionally 
 
 ## Quality and verification
 
-The repo includes test coverage for the core auth and lead/billing flows. Verified in this environment:
+The repo includes test coverage for core auth, lead utilities, billing configuration, and protected procedures. Run:
 
 - `npm test -- --run` passes
 - `npm run check` passes
 - `npm run build` passes
+
+The production build currently reports a non-blocking large JavaScript chunk warning. Code splitting can be added later if initial load performance becomes a priority.
 
 ## Disclaimer
 

@@ -9,6 +9,7 @@ import {
   createBangladeshTransaction,
   createInvoice,
   createScrapeRun,
+  createSource,
   deletePaymentMethod,
   getBillingInformation,
   getInvoiceById as getLocalInvoiceById,
@@ -26,15 +27,19 @@ import {
   updateBangladeshTransactionStatus,
   updateInvoiceStatus,
   updateLeadStatus,
+  updateSource,
   updateUserProfile,
   upsertBillingInformation,
   upsertPreferences,
+  listLeads,
 } from "./db";
 import { subscriptions } from "../drizzle/schema";
 import { and, desc, eq } from "drizzle-orm";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { sampleLeads } from "../shared/dealflow";
+import { scrapeSources } from "./_core/scraper";
+import { sendDailyDigest } from "./_core/digest";
 
 const fallbackSources = [
   { id: "source-1", name: "Foundation RFP Center", url: "https://example.com/foundation", active: true, lastScraped: "Today, 08:12" },
@@ -64,6 +69,12 @@ export const appRouter = router({
   }),
   leads: router({
     sample: publicProcedure.query(() => sampleLeads),
+    list: protectedProcedure.query(async ({ ctx }) => {
+      const entitled = ctx.user.role === "admin" || ["active", "trialing"].includes(await getSubscriptionStatus(ctx.user.id));
+      if (!entitled) throw new TRPCError({ code: "FORBIDDEN", message: "An active subscription is required to view opportunities." });
+      const stored = await listLeads("approved");
+      return stored?.length ? stored : sampleLeads.filter((lead) => lead.status === "approved");
+    }),
     getById: protectedProcedure.input(z.object({ id: z.string() })).query(async ({ ctx, input }) => {
       const entitled = ctx.user.role === "admin" || ["active", "trialing"].includes(await getSubscriptionStatus(ctx.user.id));
       if (!entitled) throw new TRPCError({ code: "FORBIDDEN", message: "An active subscription is required to view lead details." });
@@ -295,10 +306,31 @@ export const appRouter = router({
     runScrape: adminProcedure.input(z.object({ sourceId: z.string().optional() })).mutation(async ({ input }) => {
       const numericSourceId = input.sourceId ? Number(input.sourceId.replace(/^source-/, "")) : NaN;
       if (Number.isInteger(numericSourceId) && numericSourceId > 0) {
-        await createScrapeRun(numericSourceId);
-        return { started: true, sourceId: input.sourceId, persisted: true };
+        const results = await scrapeSources(numericSourceId);
+        return { started: true, sourceId: input.sourceId, persisted: results.length > 0, results };
       }
-      return { started: true, sourceId: input.sourceId ?? "all", persisted: false };
+      const results = await scrapeSources();
+      return { started: true, sourceId: input.sourceId ?? "all", persisted: results.length > 0, results };
+    }),
+    createSource: adminProcedure.input(z.object({ name: z.string().trim().min(2).max(255), url: z.string().url().max(1024), sourceType: z.string().trim().min(1).max(64) })).mutation(async ({ input }) => {
+      const source = await createSource({ ...input, active: true });
+      if (!source) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Database is unavailable." });
+      return source;
+    }),
+    updateSource: adminProcedure.input(z.object({ sourceId: z.string().min(1), name: z.string().trim().min(2).max(255).optional(), url: z.string().url().max(1024).optional(), active: z.boolean().optional() })).mutation(async ({ input }) => {
+      const sourceId = Number(input.sourceId.replace(/^source-/, ""));
+      if (!Number.isInteger(sourceId) || sourceId <= 0) throw new TRPCError({ code: "NOT_FOUND", message: "Stored source not found." });
+      const updated = await updateSource(sourceId, { name: input.name, url: input.url, active: input.active });
+      if (updated === undefined) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Database is unavailable." });
+      if (!updated) throw new TRPCError({ code: "NOT_FOUND", message: "Stored source not found." });
+      return updated;
+    }),
+    sendDigest: adminProcedure.input(z.object({ since: z.coerce.date().optional() }).optional()).mutation(async ({ input }) => {
+      try {
+        return await sendDailyDigest(input?.since);
+      } catch (error) {
+        throw new TRPCError({ code: "PRECONDITION_FAILED", message: error instanceof Error ? error.message : "Unable to send digest." });
+      }
     }),
     pendingLeads: adminProcedure.query(async () => {
       const stored = await listPendingLeads();
